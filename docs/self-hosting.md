@@ -187,6 +187,13 @@ write in progress cannot spoil the copy:
 docker compose exec aurora python -c "import sqlite3; s = sqlite3.connect('/app/data/aurora.db'); d = sqlite3.connect('/app/data/backup.db'); s.backup(d)"
 ```
 
-Then keep `data/backup.db` somewhere else, with the `PHOTO_DIR` folder if you
-set one. The rasters can always be rebuilt
+Then keep `data/backup.db` somewhere else. The rasters can always be rebuilt
 (step 2).
+
+If you set `PHOTO_DIR`, leave that folder out of the copy. A backup keeps a
+photo after its member removed or replaced it. What you lose with the folder is
+the pictures; the reports, and which of them had a photo, are in the database.
+After a loss, make the folder again (the server never does). Each member can
+then put a new photo in the place of a lost one. A photo that was shared keeps
+its patch on the map, with no picture, until its member replaces or removes it
+or you run `aurora-photos remove NAME`.
