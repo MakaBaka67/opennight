@@ -136,6 +136,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     for a day. Browsers already signed in are not affected. Limit
     `/api/member/code` and `/api/member/signin` per visitor at the edge before
     the member page is public.
+  - [ ] The sign-in page tells whether an address gets alerts here, up to 50
+    times a day for the whole server. The count is in memory and is not per
+    visitor.
   - [ ] A member's browsers share one sign-in token: there is no list of
     devices, and no sign-in ends by itself.
   - [ ] The cap on member mails is one for the whole server, so a signed-in
@@ -228,6 +231,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The admin page opens with the owner's own member sign-in, `ADMIN_EMAIL` (#49).
 - Member page: sign-in by a mailed code that lasts 15 minutes; the token is no
   longer mailed, and the upgrade signs every member out once (#52).
+- Sign-in page: it says when no alerts go to the address typed, and the form
+  is one card (#53).
 - Shared Open-Meteo limiter and batched forecast cache for the checks (#1), then
   for reach, nearby and the map (#34).
 - Self-hosting kit, Raspberry Pi guide, documentation site (#7), CI and typed
