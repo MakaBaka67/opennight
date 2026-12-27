@@ -123,17 +123,30 @@ With `PUBLIC_BASE_URL` unset they answer 404 (a body that is not valid JSON
 gets a 422 first). Their answers, and a 401, send `Cache-Control: no-store`.
 
 ```text
-POST /api/member/link
+POST /api/member/code
 Content-Type: application/json
 
 {"email": "friend@example.com"}
 ```
 
-Mails the sign-in link (`<PUBLIC_BASE_URL>/account#<token>`) if the address
-already gets email alerts from this server, at most once an hour per address,
-and only when SMTP is configured. It needs no token, and the answer is the same
-`202` whether or not the address is known. An account the host has closed
+Mails a sign-in code (six letters and digits, shown as `K7P-4XM`) if the
+address already gets email alerts from this server, at most once a minute and
+ten times a day per address, and only when SMTP is configured. It needs no
+token, and the answer is the same `202` whether or not the address is known.
+A new code replaces the one before it. An account the host has closed
 (`aurora-photos bar`) is mailed nothing.
+
+```text
+POST /api/member/signin
+Content-Type: application/json
+
+{"email": "friend@example.com", "code": "K7P-4XM"}
+```
+
+Trades the code for the member's sign-in token: `{"token": …}`. The code
+works for 15 minutes, for five tries and once; capitals, spaces and the hyphen
+do not matter. A wrong or old code, too many tries and an address that asked
+for none are one `403` with the same sentence.
 
 ```text
 POST /api/member/email/confirm
@@ -145,7 +158,7 @@ Content-Type: application/json
 Finishes an [email change](service-design.md#member-sign-in). It needs no
 sign-in token: the token mailed to the new address is the proof. It moves the
 member's alerts to that address and returns `{"token": …}`, the member's new
-sign-in token; every older sign-in link stops working, and the old address is
+sign-in token; every browser that was signed in is signed out, and the old address is
 mailed a notice with an undo link (`/account#undo=<token>`). 404 for a token
 that is wrong, used or older than 24 hours; 409, with nothing changed, when the
 address already gets email alerts from this server.
@@ -155,7 +168,7 @@ body, for 7 days after the change. It moves the alerts back to the old address,
 returns the member's new sign-in token and mails the other address a notice.
 The same 404 and 409.
 
-The rest need the token from the sign-in link as `Authorization: Bearer <token>`,
+The rest need the sign-in token as `Authorization: Bearer <token>`,
 and answer 401 without a valid one. The token is never accepted in the path or
 the query.
 
@@ -171,7 +184,7 @@ the query.
 | `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off) and `active`. Only the fields sent change. 404 for a subscription that is not the member's |
 | `POST /api/member/pause` | Turns all of the member's subscriptions off |
 | `POST /api/member/observations` | Body `{"observed_at": …, "saw_aurora": …}` with the place as exactly one of `subscription_id` (one of the member's own), `alert_id` (the `id` of one of the member's worth-the-drive alerts of the last 7 days, as `alerted_sites` lists them) or `location` (a place name or `"lat,lon"` anywhere else), and optionally `intensity` (0 to 3, as for [`POST /report`](#report-a-sighting)) and `note` (up to 500 characters). With `subscription_id` it links what the member saw to the nearest snapshot logged for that subscription, within 3 hours, where the member has one observation per snapshot: a newer report replaces it, and so does a Y/N reply to that snapshot's alert that disagrees with it. With `alert_id` it links to that alert's snapshot of the site, as a Y/N reply to the alert does, and replaces the member's earlier answer to it; `observed_at` must be in the 12 hours after the alert. With `location` it stores the observation with its coordinates and no snapshot, until the server's [daily look-up in the archives](calibration.md#running-it) reconstructs one; a newer report for the same coordinates in the same clock hour (UTC) replaces it. `observed_at` needs a UTC offset and must be in the last 7 days. Answers `201` with the same list as `observations` above. 404 for a subscription or an alert that is not the member's; 422 for a time outside the 7 days or outside the 12 hours after the alert, when the sun was up at the place, or for a `location` that is not found; 409 when no snapshot of the subscription is within 3 hours; 429 when the server-wide allowance of place searches is used up (coordinates are not searched for and still work); 502 when the place search does not answer. Nothing is stored on a refusal |
-| `POST /api/member/token` | Replaces the token and returns the new one. The old link stops working, and an email change that was waiting is cancelled; the undo of a confirmed one is not |
+| `POST /api/member/token` | Replaces the token and returns the new one. Every other browser is signed out, a sign-in code that was waiting ends, and an email change that was waiting is cancelled; the undo of a confirmed one is not |
 | `POST /api/member/email` | Body `{"email": …}`. Mails a confirm link to that address, at most once an hour per member and address, and answers `202` whether or not the address already gets alerts here. The member's address does not change until `POST /api/member/email/confirm`. 422 for something that is not a plain address or is the member's own; 409 for a member who is not an email recipient, and for 7 days after a change, while the old address can still undo it |
 
 ## Public endpoints

@@ -482,16 +482,16 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
         cols = {c["name"]: c for c in inspect(engine).get_columns("recipients")}
         assert added <= set(cols) and all(cols[name]["nullable"] for name in added)
         with engine.connect() as conn:
-            # The row and its token are kept, with no change waiting.
+            # The row is kept, with no change waiting.
             assert (
                 conn.execute(
                     text(
-                        "SELECT id, address, manage_token, pending_address, pending_token, "
+                        "SELECT id, address, pending_address, pending_token, "
                         "pending_expires_at, undo_address, undo_token, undo_expires_at "
                         "FROM recipients WHERE id = 7"
                     )
                 ).one()
-                == (7, "friend@example.com", "tok") + (None,) * 6
+                == (7, "friend@example.com") + (None,) * 6
             )
     # The model can write them.
     from sqlalchemy.orm import sessionmaker
@@ -504,6 +504,113 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
     row.undo_address, row.undo_expires_at = "old@example.com", utcnow()
     db.commit()
     db.close()
+
+
+def test_recipients_gets_the_sign_in_code_and_every_token_is_replaced_once(tmp_path):
+    """The old token was mailed as a link that never expired: those mails must open nothing."""
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        for stmt in PRE_PENDING_RECIPIENTS.split(";"):
+            conn.exec_driver_sql(stmt)
+        conn.exec_driver_sql(
+            "INSERT INTO recipients (id, channel, address, manage_token) "
+            "VALUES (8, 'sms', '+15551234567', 'tok2')"
+        )
+    added = {"signin_code", "signin_expires_at", "signin_tries"}
+    assert not added & {c["name"] for c in inspect(engine).get_columns("recipients")}
+
+    tokens = []
+    for _ in range(2):
+        init_db(engine)
+        cols = {c["name"]: c for c in inspect(engine).get_columns("recipients")}
+        assert added <= set(cols) and all(cols[name]["nullable"] for name in added)
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT id, address, manage_token, signin_code, "
+                    "signin_expires_at, signin_tries FROM recipients ORDER BY id"
+                )
+            ).all()
+        assert [row[:2] for row in rows] == [
+            (7, "friend@example.com"),
+            (8, "+15551234567"),
+        ]
+        assert all(row[3:] == (None, None, None) for row in rows)
+        tokens.append([row[2] for row in rows])
+    first, second = tokens
+    assert not {"tok", "tok2"} & set(first) and len(set(first)) == 2
+    # Only once: a second start leaves the new tokens, and the browsers signed in with them.
+    assert first == second
+
+
+def _recipient_tokens(engine) -> list[str]:
+    with engine.connect() as conn:
+        return list(
+            conn.execute(
+                text("SELECT manage_token FROM recipients ORDER BY id")
+            ).scalars()
+        )
+
+
+def test_a_failed_sign_in_code_step_changes_nothing_and_runs_again(
+    tmp_path, monkeypatch
+):
+    """Half of it would leave the columns there and the mailed tokens working for good."""
+    import aurora.db as db
+
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        for stmt in PRE_PENDING_RECIPIENTS.split(";"):
+            conn.exec_driver_sql(stmt)
+    # Everything but this step, so that only it runs below.
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "_migrate_sign_in_code", lambda bind: None)
+        init_db(engine)
+    before = _recipient_tokens(engine)
+    assert "tok" in before
+
+    # Fail at the last statement, after every token and two columns are written.
+    def fails(conn, cursor, statement, parameters, context, executemany):
+        if "ADD COLUMN signin_tries" in statement:
+            raise RuntimeError("the power went")
+
+    sqlalchemy.event.listen(engine, "before_cursor_execute", fails)
+    with pytest.raises(RuntimeError):
+        db._migrate_sign_in_code(engine)
+    sqlalchemy.event.remove(engine, "before_cursor_execute", fails)
+    cols = {c["name"] for c in inspect(engine).get_columns("recipients")}
+    assert not cols & {"signin_code", "signin_expires_at", "signin_tries"}
+    assert _recipient_tokens(engine) == before
+
+    init_db(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("recipients")}
+    assert {"signin_code", "signin_expires_at", "signin_tries"} <= cols
+    assert not set(before) & set(_recipient_tokens(engine))
+
+
+def test_a_failed_statement_is_logged_without_its_values():
+    """They can be a member's token or sign-in code."""
+    import aurora.db as db
+
+    with (
+        pytest.raises(sqlalchemy.exc.OperationalError) as failed,
+        db.engine.connect() as conn,
+    ):
+        conn.execute(text("SELECT :secret FROM no_such_table"), {"secret": "K7P4XM"})
+    assert "K7P4XM" not in str(failed.value)
+
+
+def test_a_half_added_sign_in_code_is_finished_at_the_next_start(tmp_path):
+    """The first column there and the rest not: the step is not done."""
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        for stmt in PRE_PENDING_RECIPIENTS.split(";"):
+            conn.exec_driver_sql(stmt)
+        conn.exec_driver_sql("ALTER TABLE recipients ADD COLUMN signin_code VARCHAR")
+    init_db(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("recipients")}
+    assert {"signin_code", "signin_expires_at", "signin_tries"} <= cols
+    assert "tok" not in _recipient_tokens(engine)
 
 
 def test_alert_log_gets_its_lookup_index(tmp_path):
