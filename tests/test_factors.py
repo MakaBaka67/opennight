@@ -50,6 +50,9 @@ class TestKpParsing:
             4.0
         )
 
+    def test_a_null_estimate_falls_back_to_kp_index(self):
+        assert _parse_latest_kp([{"estimated_kp": None, "kp_index": 6}]) == 6.0
+
     def test_skips_trailing_nulls(self):
         data = [
             {"estimated_kp": 5.0},
@@ -57,8 +60,10 @@ class TestKpParsing:
         ]
         assert _parse_latest_kp(data) == pytest.approx(5.0)
 
-    def test_empty_is_zero(self):
-        assert _parse_latest_kp([]) == 0.0
+    @pytest.mark.parametrize("data", [[], [{"time_tag": "t", "estimated_kp": None}]])
+    def test_a_feed_without_a_value_is_an_error_not_quiet(self, data):
+        with pytest.raises(ValueError, match="no Kp"):
+            _parse_latest_kp(data)
 
 
 # ── Weather PWV extraction (regression: missing series must not IndexError) ────
@@ -361,10 +366,11 @@ def _age_cache(module, minutes):
 
 
 _TRUNCATED = (200, b'{"Observation Time": "2026-12-18T17:00:00Z", "coord')
+_NO_CELLS = (200, b'{"coordinates": []}')
 
 
 class TestOvationStaleFallback:
-    @pytest.mark.parametrize("response", [(500, b""), _TRUNCATED])
+    @pytest.mark.parametrize("response", [(500, b""), _TRUNCATED, _NO_CELLS])
     async def test_failed_refresh_uses_the_last_grid(self, monkeypatch, response):
         import httpx
 
@@ -405,7 +411,9 @@ class TestKpStaleFallback:
         then = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=10)
         monkeypatch.setattr(kp_module, "_cache", (4.33, then))
 
-    @pytest.mark.parametrize("response", [(503, b""), (200, b'[{"time_tag": "2026-')])
+    @pytest.mark.parametrize(
+        "response", [(503, b""), (200, b'[{"time_tag": "2026-'), (200, b"[]")]
+    )
     async def test_failed_refresh_uses_the_last_value(self, cached_kp, response):
         import httpx
 
