@@ -47,10 +47,10 @@ subscribers can change their own alerts at `/account`. There is no password:
    for 15 minutes; capitals and the hyphen do not matter.
 3. That browser stays signed in, so the email does not need to be kept.
 
-The page lists your places. For each you can change the threshold, set or
+The page lists your places, each on one line with its last score. Click one to change the threshold, set or
 clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on. Both numbers have a slider and a box to type in.
-"Pause all alerts" turns every place off.
+"Pause all alerts" at the bottom turns every place off.
 
 "Add a place" takes a town or coordinates like `41.92,-112.71`; its alerts
 start at the default threshold. A page holds five places. "Remove" takes a
@@ -58,7 +58,7 @@ place off the page and stops its alerts. The server keeps the sky it logged
 there and your reports from it, and adding the same place again, typed the
 same way, brings it back with its settings.
 
-Under "My observations", "Report a night" opens a form for a night you
+Beside "My places", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places, a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
 "Somewhere else" and type the place (a town, or coordinates like
@@ -94,10 +94,10 @@ left.
   the same place in the same clock hour replaces the first: the archives are
   hourly.
 
-The section shows your reports and replies (the newest 1000) on a map, one
-dot per place you reported from. "Color the dots by" chooses what a dot's
-color says: the strongest thing you saw there, or how recent your latest
-report there is. Click a dot for the place's name, its number of reports and
+The map behind the page has a green ring at each of your places, and one dot per
+place you reported from (your newest 1000 reports and replies). The list in the
+"My observations" card chooses what a dot's color says: the strongest thing you
+saw there, or how recent your latest report there is. Click a dot for the place's name, its number of reports and
 a link to them. The map's tiles come from OpenStreetMap, as on the dashboard.
 
 "Table" opens a page with all of them: when, where, what you saw, the score

@@ -1,5 +1,6 @@
 /* Aurora dashboard.  Plain JS + Leaflet from a CDN; no build step.
-   Reads only /api/public/*.  All text goes in through textContent. */
+   Reads only /api/public/*, and through nav.js the signed-in member's own
+   places.  All text goes in through textContent. */
 (function () {
   "use strict";
 
@@ -101,12 +102,39 @@
   }
 
   // ── Map ────────────────────────────────────────────────────────────────────
-  var map = L.map("map", { preferCanvas: true, worldCopyJump: true, minZoom: 2, zoomSnap: 0.5 })
+  var map = L.map("map", { preferCanvas: true, worldCopyJump: true, minZoom: 2, zoomSnap: 0.5, zoomControl: false })
     .setView([52, -105], 3);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 10,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, ' +
+      '<a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast">NOAA SWPC</a>, ' +
+      '<a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), <a href="https://github.com/jmineau/aurora">source</a>'
   }).addTo(map);
+  L.control.zoom({ position: "bottomright" }).addTo(map);
+
+  // The cards lie over the map: what must stay in view goes in the part they
+  // leave free.  On a phone they are one sheet: at the bottom, or on the left
+  // when the phone is on its side.  On a wide screen the sheet has no size.
+  function aside() { return $("sheet").offsetWidth > 0 && $("sheet").offsetWidth < $("map").offsetWidth; }
+  function free() {
+    var phone = $("sheet").offsetWidth > 0;
+    return {
+      paddingTopLeft: [aside() ? $("sheet").offsetWidth + 20 : phone || $("point").hidden ? 20 : 380, $("top").offsetHeight + 16],
+      paddingBottomRight: [20, cover() + 20]
+    };
+  }
+  // The height covered at the bottom.  The sheet scrolls, so the dock in it can be taller than what shows.
+  function cover() { return aside() ? 0 : $("sheet").offsetHeight || $("dock").offsetHeight; }
+  var resized = new ResizeObserver(function () {
+    document.documentElement.style.setProperty("--cover", cover() + "px");
+  });
+  resized.observe($("sheet"));  // the phone's sheet; on a wide screen it has no box of its own
+  resized.observe($("dock"));
+  map.attributionControl.setPrefix(false);  // the credits fit on one line of a phone without it
+  // A phone was turned: the open point stays in the part that is free now.
+  map.on("resize", function () {
+    if (state.point && !state.point.dragged) map.panInside([state.point.lat, state.point.lon], free());
+  });
 
   var ovalLayer = L.layerGroup().addTo(map);
   var gridLayer = L.layerGroup().addTo(map);
@@ -227,10 +255,10 @@
         rect.addTo(gridLayer);
       }
     }
-    if (!state.fitted && !state.point) {
+    if (!state.fitted) {
       state.fitted = true;
       map.fitBounds([[g.lats[0] - hl, g.lons[0] - hw],
-                     [g.lats[g.lats.length - 1] + hl, g.lons[g.lons.length - 1] + hw]]);
+                     [g.lats[g.lats.length - 1] + hl, g.lons[g.lons.length - 1] + hw]], free());
     }
   }
 
@@ -249,7 +277,7 @@
 
   function drawLegend() {
     var layer = LAYERS[state.layer], ramp = $("ramp");
-    $("legend-title").textContent = layer.title(state.grid);
+    $("legend-title").textContent = ramp.title = layer.title(state.grid);
     $("legend-note").textContent = layer.note;
     ramp.textContent = "";
     for (var i = 0; i < 5; i++) {
@@ -262,39 +290,24 @@
     }
   }
 
-  Array.prototype.forEach.call(document.querySelectorAll(".seg"), function (btn) {
-    btn.addEventListener("click", function () {
-      state.layer = btn.dataset.layer;
-      Array.prototype.forEach.call(document.querySelectorAll(".seg"), function (b) {
-        b.setAttribute("aria-checked", b === btn ? "true" : "false");
-      });
-      drawAll();
-    });
-  });
+  $("layer").addEventListener("change", function () { state.layer = $("layer").value; drawAll(); });
   $("oval-toggle").addEventListener("change", drawOval);
 
-  // ── Header ─────────────────────────────────────────────────────────────────
+  // ── Conditions ─────────────────────────────────────────────────────────────────
   function showConditions(c) {
-    $("member-link").hidden = !c.member_page;
     $("kp").textContent = c.kp.value.toFixed(1);
     $("kp-level").textContent = c.kp.level;
     var edge = c.ovation.north_edge_lat;
     $("edge").textContent = edge === null ? "–" : Math.round(edge) + "°N";
-    $("edge-note").textContent = edge === null ? "no oval above 10%" : "peak " + Math.round(c.ovation.north_max_pct) + "%";
-    $("model").textContent = c.calibration.active ? "Calibrated" : "Heuristic";
-    $("model-note").textContent = c.calibration.active
-      ? "fitted to " + c.calibration.n_samples + " reports"
-      : "not yet fitted to sightings";
     $("about-model").textContent = c.calibration.active
-      ? "This server's scores are fitted to " + c.calibration.n_samples + " real sighting reports, so a score reads as a percent chance."
-      : "This server has not yet been fitted to real sightings, so the score is a hand-tuned 0–100 index, not a true percent chance. Treat it as a ranking: higher is better.";
+      ? "It is fitted to " + c.calibration.n_samples + " reports, so 40 means a 40% chance."
+      : "It is not fitted to sightings yet: read it as a ranking from 0 to 100, not as a percent.";
   }
 
   function showUpdated() {
     var g = state.grid;
     if (!g) return;
-    $("updated").textContent = "Updated " + clock(g.computed_at) + " (" + ago(g.computed_at) + ")" +
-      (g.stale ? " · stale" : "");
+    $("updated").textContent = "Updated " + ago(g.computed_at) + (g.stale ? " · stale" : "");
     $("updated").title = "Grid computed " + new Date(g.computed_at).toLocaleString() +
       "; OVATION forecast for " + new Date(g.forecast_time).toLocaleString() +
       "; cloud forecast fetched " + new Date(g.weather_at).toLocaleString();
@@ -304,7 +317,7 @@
     var b = $("banner");
     b.hidden = !text;
     b.textContent = text || "";
-    b.className = "banner" + (isError ? " error" : "");
+    b.className = "banner float" + (isError ? " error" : "");
   }
 
   // ── Kp chart ───────────────────────────────────────────────────────────────
@@ -313,7 +326,8 @@
     box.textContent = "";
     var steps = o.steps;
     if (!steps.length) { box.appendChild(el("p", "hint", "No Kp data.")); return; }
-    var W = 312, H = 120, L0 = 18, R0 = 4, T0 = 6, B0 = 18;
+    // Drawn at the width it has, so its text keeps its size.
+    var W = Math.max(box.clientWidth, 150), H = 96, L0 = 18, R0 = 4, T0 = 12, B0 = 18;
     var pw = W - L0 - R0, ph = H - T0 - B0, bw = pw / steps.length;
     var y = function (kp) { return T0 + ph - Math.min(kp, 9) / 9 * ph; };
     var root = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
@@ -325,6 +339,9 @@
       root.appendChild(t);
     });
     root.appendChild(svg("line", { x1: L0, x2: W - R0, y1: y(5), y2: y(5), "class": "storm" }));
+    var storm = svg("text", { x: W - R0, y: y(5) - 3, "text-anchor": "end" });
+    storm.textContent = "storm";
+    root.appendChild(storm);
 
     var tip = el("div", "chart-tip");
     tip.hidden = true;
@@ -442,6 +459,7 @@
   }
 
   function showMessage(text) {
+    $("point").hidden = false;
     var body = $("readout-body");
     body.textContent = "";
     body.appendChild(el("p", "hint", text));
@@ -450,7 +468,6 @@
   function showPoint(p, label) {
     var body = $("readout-body");
     body.textContent = "";
-    body.appendChild(el("p", "where", (label ? label + " · " : "") + coord(p.lat, p.lon) + " · " + clock(p.checked_at)));
     var score = el("div", "score", String(Math.round(p.visibility_score)));
     score.appendChild(el("small", null, p.calibrated ? "% chance" : " / 100"));
     body.appendChild(score);
@@ -458,6 +475,11 @@
     body.appendChild(el("div", "why",
       p.visibility_score >= 50 ? "Good odds right now. Look toward the pole."
         : "Held back most by " + (FACTOR_LABELS[p.limiting_factor] || p.limiting_factor) + "."));
+    body.appendChild(el("p", "fine", "Checked at " + clock(p.checked_at) + ", " + coord(p.lat, p.lon)));
+    var night = el("div", "tonight");
+    night.appendChild(el("p", "hint", "Loading tonight…"));
+    body.appendChild(night);
+    loadTonight(p, night);
     var dl = el("dl", "factors");
     row(dl, "Darkness", f.dark >= 1 ? "night" : f.dark <= 0 ? "day" : "twilight", f.dark);
     row(dl, "Aurora in view", Math.round(p.ovation_probability) + "%" +
@@ -470,30 +492,25 @@
     row(dl, "Terrain", Math.round(p.horizon_deg) + "° horizon", f.horiz);
     row(dl, "Elevation", Math.round(p.elevation_m) + " m", f.elev);
     body.appendChild(dl);
-    var night = el("div", "tonight");
-    night.appendChild(el("p", "hint", "Loading tonight's outlook…"));
-    body.appendChild(night);
-    loadTonight(p, night);
-    body.appendChild(el("p", "fine", "Bars show each factor from 0 to 1: a full bar means no penalty. " +
-      (p.calibrated ? "The score is a fitted probability." : "The score is a heuristic index, not yet a calibrated probability.")));
     var actions = el("div", "actions");
     var share = el("button", "btn", "Copy link");
     share.type = "button";
     share.addEventListener("click", function () {
+      history.replaceState(null, "", "#" + p.lat + "," + p.lon);  // not there yet for a member's own place
       var done = function (ok) { share.textContent = ok ? "Link copied" : "Copy the address bar"; };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(location.href).then(function () { done(true); }, function () { done(false); });
       } else { done(false); }
     });
-    var clear = el("button", "btn", "Clear");
-    clear.type = "button";
-    clear.addEventListener("click", clearPoint);
+    var how = el("button", "linklike", "How is this scored?");
+    how.type = "button";
+    how.addEventListener("click", openAbout);
     var near = el("button", "btn", "Best spots within 3 h");
     near.type = "button";
     near.addEventListener("click", function () { loadNear(p.lat, p.lon, label); });
     actions.appendChild(near);
     actions.appendChild(share);
-    actions.appendChild(clear);
+    actions.appendChild(how);
     body.appendChild(actions);
   }
 
@@ -507,7 +524,7 @@
 
   function showTonight(t, box) {
     box.textContent = "";
-    box.appendChild(el("h3", "sec", "Tonight, hour by hour"));
+    box.appendChild(el("h3", "sec", "Tonight"));
     if (!t.hours.length) {
       box.appendChild(el("p", "hint", "The sun does not set here in the next 24 hours."));
       return;
@@ -531,8 +548,6 @@
       chart.appendChild(li);
     });
     box.appendChild(chart);
-    box.appendChild(el("p", "fine", "Local time at the point. An outlook from NOAA's 3-hourly Kp forecast and " +
-      "the hourly cloud forecast: rougher than the score above, which uses the live aurora map."));
   }
 
   function loadTonight(p, box) {
@@ -553,7 +568,7 @@
     $("near-sec").hidden = !n;
     list.textContent = "";
     if (!n) return;
-    $("near-title").textContent = "Best within a 3 h drive of " + (origin || coord(n.lat, n.lon));
+    $("near-title").textContent = "Best within 3 h of " + (origin || coord(n.lat, n.lon));
     var good = n.sites.filter(function (s) { return s.score >= 1; })
       .sort(function (a, b) { return b.score - a.score || a.drive_minutes - b.drive_minutes; });
     if (!good.length) {
@@ -576,16 +591,21 @@
   }
 
   function loadNear(lat, lon, origin) {
+    var token = state.point;
     $("near-sec").hidden = false;
-    $("near-title").textContent = "Best within a 3 h drive";
+    $("near-title").textContent = "Best within 3 h";
     $("near").textContent = "";
     $("near").appendChild(el("li", "hint", "Scoring the area around " + coord(lat, lon) + "…"));
+    $("near-sec").scrollIntoView({ behavior: "smooth", block: "nearest" });
     getJSON("/api/public/nearby?lat=" + lat + "&lon=" + lon).then(function (n) {
+      if (state.point !== token) { showNear(); return; }  // closed, or another point by now
       state.near = n;
       drawGrid(); drawNear(); showNear(origin);
+      $("near-sec").scrollIntoView({ behavior: "smooth", block: "nearest" });
       var b = nearBounds();
-      if (b) map.fitBounds(b.pad(0.1));
+      if (b) map.fitBounds(b.pad(0.1), free());
     }).catch(function (err) {
+      if (state.point !== token) { showNear(); return; }
       $("near").textContent = "";
       $("near").appendChild(el("li", "hint", err.status === 429
         ? busy("The nearby search", err) : "Could not score this area: " + err.message));
@@ -598,32 +618,44 @@
     drawGrid(); drawNear(); showNear();
     if (marker) { marker.remove(); marker = null; }
     history.replaceState(null, "", location.pathname + location.search);
-    showMessage("Click the map, search for a place or use your location to see the score there and what limits it.");
+    $("point").hidden = true;
+    $("map").focus();
   }
+  $("point-close").addEventListener("click", clearPoint);
 
-  function selectPoint(lat, lon, pan, label) {
+  // `home` is the signed-in member's own place, shown without being asked: it
+  // stays out of the address bar, which people copy.
+  function selectPoint(lat, lon, pan, label, home) {
     lat = Math.round(lat * 10) / 10;
     lon = Math.round((((lon + 180) % 360 + 360) % 360 - 180) * 10) / 10;
     state.point = { lat: lat, lon: lon };
     if (marker) marker.remove();
     marker = L.circleMarker([lat, lon], { radius: 7, weight: 2, color: css("--text"), fillColor: css("--surface"), fillOpacity: 1, interactive: false }).addTo(map);
-    if (pan) map.setView([lat, lon], Math.max(map.getZoom(), 5));
-    history.replaceState(null, "", "#" + lat + "," + lon);
-    showMessage("Checking " + coord(lat, lon) + "…");
+    $("point-title").textContent = label || coord(lat, lon);
+    showMessage("Checking…");
+    $("sheet").scrollTop = $("point").scrollTop = 0;
+    if (!home) state.fitted = true;  // or the first grid would zoom back out
+    if (pan) map.fitBounds([[lat, lon], [lat, lon]], Object.assign({ maxZoom: Math.max(map.getZoom(), 5) }, free()));
+    if (!home) history.replaceState(null, "", "#" + lat + "," + lon);
     var token = state.point;
     getJSON("/api/public/point?lat=" + lat + "&lon=" + lon).then(function (p) {
-      if (state.point === token) showPoint(p, label);
+      if (state.point !== token) return;
+      showPoint(p, label);
+      // From under the card, now at its size, unless the map was dragged since.
+      if (!token.dragged) map.panInside([lat, lon], free());
     }).catch(function (err) {
       if (state.point !== token) return;
       showMessage(err.status === 429 ? busy("The point check", err) : "Could not check this point: " + err.message);
     });
-    if (window.matchMedia("(max-width: 800px)").matches) $("readout").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
+  map.on("dragstart", function () { if (state.point) state.point.dragged = true; });
   map.on("click", function (e) { var ll = e.latlng.wrap(); selectPoint(ll.lat, ll.lng, false); });
 
   // ── Search and location ────────────────────────────────────────────────────
   function searchMsg(text) { $("search-msg").textContent = text || ""; }
+  // It hangs over the card and its X: the next press anywhere takes it away.
+  document.addEventListener("pointerdown", function () { searchMsg(""); });
 
   $("search").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -716,7 +748,7 @@
       // A slower answer for a range chosen earlier.
       if (mine !== photosAsked) return;
       photos = list;
-      $("photos-row").hidden = $("gallery-link").hidden = false;
+      $("photos-row").hidden = false;
       $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
       drawPhotos();
     }).catch(function () {
@@ -728,10 +760,11 @@
   $("photos-range").addEventListener("change", loadPhotos);
 
   // ── About ──────────────────────────────────────────────────────────────────
-  $("about-open").addEventListener("click", function () {
+  function openAbout() {
     var d = $("about");
     if (d.showModal) d.showModal(); else d.setAttribute("open", "");
-  });
+  }
+  $("about-open").addEventListener("click", openAbout);
   $("about").addEventListener("click", closeOutside);
   $("photos").addEventListener("click", closeOutside);
 
@@ -743,8 +776,14 @@
       // "Show on map" in the gallery: the photo's patch, which may be of any night.
       $("photos-range").value = "0";
       state.fitted = true;  // or the first grid would zoom back out
-      map.setView([+m[2], +m[3]], 7);
+      map.fitBounds([[+m[2], +m[3]], [+m[2], +m[3]]], Object.assign({ maxZoom: 7 }, free()));
     } else selectPoint(+m[2], +m[3], true);
+  } else {
+    // A signed-in member starts at their own first place.
+    navMember.then(function (me) {
+      var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];
+      if (mine && !state.point) selectPoint(mine.lat, mine.lon, false, mine.address, true);
+    });
   }
   refresh();
   setInterval(refresh, REFRESH_MS);

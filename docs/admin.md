@@ -28,10 +28,10 @@ The section shows how far the labels have come and what they say about the
 changes nothing: `aurora-calibrate` is still what writes a fit.
 
 - **Saw aurora, Saw nothing**: labels so far, out of the ten of each kind that
-  `aurora-calibrate` needs. "Waiting" counts reports without conditions, which
-  the fit skips. A report made in daylight waits for good.
+  `aurora-calibrate` needs. "Waiting" counts reports with a
+  place but no conditions yet, which the fit skips. A report made in daylight waits for good.
 - **Score on the nights people reported**: one dot per label, at the score the
-  model in use gives that night's conditions. With a good model the two rows sit
+  model in use gives that night's conditions, as if it was fully dark. With a good model the two rows sit
   apart.
 - **Weights**: the ones in use, and what a fit to today's labels would make them.
 - With ten of each kind: the cross-validated Brier score, beside that of always
@@ -58,7 +58,7 @@ then loads with the sign-in that browser already holds. Anyone else who opens
   sign-in code. A mail already in the mailbox opens nothing: a code works for
   15 minutes and once. The page has every subscriber's email
   address or phone number and place, and the last inReach messages, and with this sign-in it
-  can [add a person](#adding-a-person).
+  can [invite a person](#inviting-a-person).
 - The sign-in does not open the private JSON API below. That takes the
   password, so set `ADMIN_PASSWORD` as well before the server is reachable from
   the internet.
@@ -70,9 +70,9 @@ then loads with the sign-in that browser already holds. Anyone else who opens
 - If you change your own address on `/account`, change `ADMIN_EMAIL` to match
   and restart, or the "Admin" link goes away.
 
-## Adding a person
+## Inviting a person
 
-Signed in as the admin (`ADMIN_EMAIL`), the page has an "Add a person" form
+Signed in as the admin (`ADMIN_EMAIL`), the page has an "Invite a person" form
 that takes an email address. The address becomes a member with no places and
 is mailed an invite: who added it (your `ADMIN_EMAIL`), the address of
 `/account`, and what to do there. The person signs in with a mailed code, as

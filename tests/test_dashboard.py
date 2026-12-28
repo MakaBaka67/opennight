@@ -451,14 +451,14 @@ class TestConditions:
 
     def test_says_whether_the_member_page_is_here(self, web, monkeypatch):
         """
-        "My alerts" shows only at the PUBLIC_BASE_URL address.
+        "My alerts" shows only at the PUBLIC_BASE_URL address, on every page.
 
         Under another name the host may not publish /account.
         """
 
         def member_page(host: str) -> bool:
-            r = web.get("/api/public/conditions", headers={"Host": host})
-            return r.json()["member_page"]
+            r = web.get("/api/public/pages", headers={"Host": host})
+            return r.json()["member"]
 
         assert member_page("aurora.example.net") is False  # the page is off
         monkeypatch.setattr(settings, "public_base_url", "https://aurora.example.net")
@@ -467,10 +467,41 @@ class TestConditions:
         assert member_page("public.example.org") is False
         assert 'id="member-link" href="/account" hidden' in web.get("/").text
 
+    def test_every_page_has_the_same_links(self, web, monkeypatch):
+        """Each link is hidden until nav.js knows that its page is there for this visitor."""
+        links = {"/": "Map", "/gallery": "Gallery", "/account": "My alerts"}
+        links["/admin"] = "Admin"
+        for name, current in (
+            ("index", "Map"),
+            ("gallery", "Gallery"),
+            ("account", "My alerts"),
+            ("observations", "My alerts"),
+            ("admin", "Admin"),
+        ):
+            html = (common.STATIC_DIR / f"{name}.html").read_text()
+            nav = html[html.index('<nav class="tabs"') : html.index("</nav>")]
+            found = re.findall(
+                r'<a (?:id="\w+-link" )?href="([^"]+)"([^>]*)>([^<]+)<', nav
+            )
+            assert {href: text for href, _, text in found} == links, name
+            for href, rest, text in found:
+                shown = ' aria-current="page"' if text == current else " hidden"
+                assert rest == ("" if href == "/" and text != current else shown), name
+            assert html.index("/static/nav.js") < html.index(
+                f"/static/{'dashboard' if name == 'index' else name}.js"
+            )
+        monkeypatch.setattr(settings, "photo_dir", "")
+        assert web.get("/api/public/pages").json()["gallery"] is False
+        monkeypatch.setattr(settings, "photo_dir", "/photos")
+        assert web.get("/api/public/pages").json()["gallery"] is True
+
     def test_upstream_down_is_503(self, web):
         web.calls["fail"] = True
         r = web.get("/api/public/conditions")
         assert r.status_code == 503 and "NOAA is down" not in r.text
+        # The header's links do not go away with it.
+        assert web.get("/api/public/pages").status_code == 200
+        assert "/api/public/pages" in web.get("/static/nav.js").text
 
     @pytest.mark.parametrize(
         "kp,level",
@@ -973,7 +1004,15 @@ class TestPage:
         js = web.get("/static/dashboard.js").text
         assert "^#(photo=)?" in js
         # The first grid fits the map to itself unless told that it is placed already.
-        assert js.count("state.fitted = true;") == 2
+        assert js.count("state.fitted = true;") == 3
+        # A member's own place opens by itself and stays out of the address bar.
+        assert "if (!home) history.replaceState" in js
+        assert "mine.address, true)" in js
+        # The dock scrolls inside the phone's sheet, so the sheet's height is what covers the map.
+        assert (
+            'return aside() ? 0 : $("sheet").offsetHeight || $("dock").offsetHeight;'
+            in js
+        )
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
