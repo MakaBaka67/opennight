@@ -147,9 +147,11 @@ changing it:
 - With `data/calibration.json` loaded, `visibility_score` is `100·P(saw)`, still
   gated by darkness, and the weighted product stays in `heuristic_score`.
 - A reply links to the newest `alerted` snapshot over all of that recipient's
-  subscriptions within 24 h, or to nothing if a later alert failed before the
-  reply was written (a timed-out send may still have arrived). The per-recipient
-  cap makes it unique per cycle, so
+  subscriptions in the 24 h before it was written (or up to 5 minutes after, for
+  a slow clock), or to nothing if a later alert failed before that (a timed-out
+  send may still have arrived). Only the newest attempt is known
+  (`Subscription.last_alerted_at`), so a failed one that another has followed
+  goes unnoticed. The per-recipient cap makes the snapshot unique per cycle, so
   `AlertLog.alerted` must be True only for the snapshot whose alert was sent (or
   would have been, when collect-only).
 - **One label per recipient and snapshot.** `observations.record_observation`
@@ -168,10 +170,10 @@ changing it:
 - A report at a typed place has no snapshot: `record_observation(link="later")`
   stores it with its coordinates, and `backfill.link_pending` (the server's
   daily `link_pending` job, and `aurora-import --pending`) gives it a
-  reconstructed one. Never send it
-  through `"nearest"`, which would put it on the member's home snapshot. A
-  newer one at the same coordinates in the same clock hour (UTC) replaces it:
-  the archives are hourly. `link_pending` leaves a report waiting rather than
+  reconstructed one. `POST /report` with a `location` waits the same way but
+  goes through `"nearest"`, which adds a new row each time: never send a
+  member's report through that. A newer one at the same coordinates in the same
+  clock hour (UTC) replaces it: the archives are hourly. `link_pending` leaves a report waiting rather than
   link it without Kp, and leaves out one made in daylight.
 - Whether a label is a true or false positive or negative is derived at fit time
   from `alerted` and `saw_aurora`, never stored.
@@ -344,6 +346,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.
+- **Every Nominatim request goes through `geocoding._nominatim`**, which spaces
+  them a second apart, as its usage policy asks.
 - Per-site elevation and horizon are fetched once and stored on `Subscription`
   or `ReachSite`. The Bortle class is read from the raster every cycle and the
   stored copy updated, so rebuilding `data/bortle.npy` reaches existing rows after a restart (the
