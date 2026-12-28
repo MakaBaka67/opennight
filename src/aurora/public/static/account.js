@@ -101,6 +101,17 @@
     var save = el("button", "btn", "Save");
     save.type = "submit";
     form.appendChild(save);
+    var remove = el("button", "btn", "Remove");
+    remove.type = "button";
+    form.appendChild(remove);
+    remove.addEventListener("click", function () {
+      // A second press would find the place gone and say so over the answer.
+      remove.disabled = true;
+      api("DELETE", "/api/member/subscriptions/" + sub.id).then(function (me) {
+        render(me);
+        say("Removed " + sub.address + ". Add it again the same way to bring it back with its settings.");
+      }).catch(function (e) { remove.disabled = false; fail(e); });
+    });
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
@@ -247,7 +258,7 @@
     $("admin-link").hidden = !me.is_admin;
     var list = $("places");
     list.textContent = "";
-    if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet."));
+    if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
     choices(me);
     elsewhere();
@@ -272,6 +283,18 @@
       say("");
       load();
     }).catch(fail);
+  });
+  $("place-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var name = $("place-name").value.trim(), button = ev.target.querySelector("button");
+    // The lookup can take seconds: a second press would be refused as a duplicate.
+    button.disabled = true;
+    say("Looking up the place…");
+    api("POST", "/api/member/subscriptions", { place: name }).then(function (me) {
+      ev.target.reset();
+      render(me);
+      say("Added " + name + ". Its alerts are on.");
+    }).catch(fail).then(function () { button.disabled = false; });
   });
   $("pause").addEventListener("click", function () {
     api("POST", "/api/member/pause").then(function (me) {

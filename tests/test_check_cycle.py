@@ -150,6 +150,18 @@ async def test_gap_blocks_other_locations_in_later_cycles(cycle):
     assert cycle.sent == [a.id, b.id]
 
 
+async def test_a_removed_place_gets_no_alert_even_switched_on(cycle):
+    """Removing a place switches it off; a row switched on by hand stays out."""
+    gone = cycle.add(40.0, 80.0)
+    gone.removed_at = utcnow()
+    kept = cycle.add(41.0, 60.0, recipient="+15550009999")
+    cycle.db.commit()
+    await cycle.run()
+    assert cycle.sent == [kept.id]
+    # Nothing was logged for it either.
+    assert cycle.db.query(AlertLog).filter_by(subscription_id=gone.id).count() == 0
+
+
 async def test_a_closed_account_gets_no_alert_even_with_a_subscription_on(cycle):
     # Switched back on by a START reply, or added again through the API.
     closed = recipient_for(cycle.db, "sms", PHONE)

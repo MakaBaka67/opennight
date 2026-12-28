@@ -126,7 +126,12 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     was not checked for a while (alerts off, the server down), that is the sky
     of up to 3 hours earlier or later, and the daylight check looks at the
     report's time, not the snapshot's.
-  - [ ] Add and remove places.
+  - [ ] A place a member removed is kept (switched off and hidden), and
+    places removed and never added again are not counted or cleaned up.
+  - [ ] An invite never ends. The address stays a member with no place: the
+    admin page does not list it and nothing removes it, anyone who types it
+    at `/account` has a code mailed to it (up to ten a day), and no other
+    member can move their alerts to it.
   - [ ] An unsubscribe link in every alert email.
   - [ ] SMS and inReach recipients have no way to be sent a code.
   - [ ] The limits on sign-in codes and confirm links (per address, and 100 a
@@ -235,6 +240,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   is one card (#53).
 - Admin page: an "Add a person" form (an email address and a place), with
   the admin's own sign-in (#54).
+- Member page: add and remove places. "Add a person" takes an address only
+  and mails an invite (#56).
 - Shared Open-Meteo limiter and batched forecast cache for the checks (#1), then
   for reach, nearby and the map (#34).
 - Self-hosting kit, Raspberry Pi guide, documentation site (#7), CI and typed

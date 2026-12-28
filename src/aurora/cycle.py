@@ -90,6 +90,8 @@ async def check_all_subscriptions() -> None:
             db.query(Subscription)
             .filter(
                 Subscription.active.is_(True),
+                # Off already; this holds even for a row switched on by hand.
+                Subscription.removed_at.is_(None),
                 or_(
                     Subscription.recipient_id.is_(None),
                     Subscription.recipient_id.not_in(barred),

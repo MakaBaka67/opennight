@@ -124,12 +124,12 @@ _CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _CODE_TTL = dt.timedelta(minutes=15)
 _CODE_TRIES = 5
 CODE_ANSWER = (
-    "If that address gets alerts from this server, a sign-in code is on its way. "
+    "If this server knows that address, a sign-in code is on its way. "
     f"It works for {_CODE_TTL.seconds // 60} minutes. A new one can be sent after a minute."
 )
 NO_ALERTS = (
     "No alerts go to that address, so no code was sent. "
-    "Use the address your alerts arrive at."
+    "Use the address your alerts or your invite came to."
 )
 _BAD_CODE = "That code is wrong or too old. Ask for a new one."
 EMAIL_ANSWER = (
@@ -158,6 +158,8 @@ _PHOTO_BYTES = 3_000_000
 _PHOTOS_PER_MEMBER = 200
 # How long a photo's body may take to arrive.
 _PHOTO_SECONDS = 60
+# How many places a member's page may hold.
+_MAX_PLACES = 5
 # How many "worth the drive" alerts the page offers as places to report at.
 _LAST_SITES = 5
 # How long after its alert a report at the alert's site may be: that night.
@@ -386,6 +388,11 @@ class SubscriptionPatch(BaseModel):
         return v or None
 
 
+class PlaceIn(BaseModel):
+    place: str = Field(min_length=1, max_length=200)
+    """A town, an address, or "lat,lon"."""
+
+
 class TokenOut(BaseModel):
     token: str
 
@@ -403,7 +410,9 @@ def _subscription_out(sub: Subscription) -> SubscriptionOut:
 def _member_out(db: Session, member: Recipient) -> MemberOut:
     subs = (
         db.query(Subscription)
-        .filter(Subscription.recipient_id == member.id)
+        .filter(
+            Subscription.recipient_id == member.id, Subscription.removed_at.is_(None)
+        )
         .order_by(Subscription.id)
     )
     return MemberOut(
@@ -519,12 +528,14 @@ def _own_subscription(
     sub = (
         db.query(Subscription)
         .filter(
-            Subscription.id == subscription_id, Subscription.recipient_id == member.id
+            Subscription.id == subscription_id,
+            Subscription.recipient_id == member.id,
+            Subscription.removed_at.is_(None),
         )
         .first()
     )
     if sub is None:
-        # The same for an id that does not exist and for someone else's.
+        # The same for an id that does not exist, a removed place and someone else's.
         raise HTTPException(status_code=404, detail="No such subscription.")
     return sub
 
@@ -589,7 +600,7 @@ def _mail(address: str, subject: str, body: str, key: str = "") -> None:
     response_model=MailedOut,
     status_code=202,
     tags=["member"],
-    summary="Mail a sign-in code to an address that already gets email alerts.",
+    summary="Mail a sign-in code to an address that gets email alerts or was invited.",
     dependencies=[Depends(_no_store)],
 )
 def request_code(
@@ -852,6 +863,76 @@ def update_subscription(
         setattr(sub, name, value)
     db.commit()
     return _subscription_out(sub)
+
+
+@router.post(
+    "/subscriptions",
+    response_model=MemberOut,
+    status_code=201,
+    summary="Add a place to get alerts for.",
+)
+def add_place(
+    req: PlaceIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    name = req.place.strip()
+    # Before any write: no write lock is held during a slow lookup.
+    lat, lon = _locate(name)
+    # An email change may have finished during the lookup.  It replaces the
+    # token with the address, so this refuses a place under the old address.
+    if not _write(db, member, {Recipient.manage_token: member.manage_token}):
+        raise _signed_out()
+    mine = db.query(Subscription).filter(Subscription.recipient_id == member.id)
+    same = (
+        mine.filter(Subscription.lat == lat, Subscription.lon == lon)
+        # One still on the page before one that was removed.
+        .order_by(Subscription.removed_at.is_not(None), Subscription.id)
+        .first()
+    )
+    refused = None
+    if same is not None and same.removed_at is None:
+        refused = "That place is already on your page."
+    elif mine.filter(Subscription.removed_at.is_(None)).count() >= _MAX_PLACES:
+        refused = f"A page holds {_MAX_PLACES} places. Remove one to add another."
+    if refused:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=refused)
+    if same is not None:
+        # Removed before: the same row comes back, with its settings and history.
+        # shortcut: places removed and never added again are not counted, so a
+        # member can leave many rows; cap them when strangers can sign up.
+        same.removed_at, same.active, same.address = None, True, name
+    else:
+        db.add(
+            Subscription(
+                channel=member.channel,
+                recipient=member.address,
+                recipient_id=member.id,
+                address=name,
+                lat=lat,
+                lon=lon,
+            )
+        )
+    db.commit()
+    return _member_out(db, member)
+
+
+@router.delete(
+    "/subscriptions/{subscription_id}",
+    response_model=MemberOut,
+    summary="Take a place off my page and stop its alerts.",
+)
+def remove_place(
+    subscription_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    sub = _own_subscription(db, member, subscription_id)
+    # Not deleted: the sky logged there and my reports from it keep their place.
+    sub.removed_at, sub.active = utcnow(), False
+    db.commit()
+    return _member_out(db, member)
 
 
 @router.post(
