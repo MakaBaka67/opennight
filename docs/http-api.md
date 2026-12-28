@@ -45,6 +45,9 @@ Content-Type: application/json
 For inReach, aurora reads Garmin's reply page once to find the conversation and
 stores the conversation as the recipient (see [Channels](channels.md#garmin-inreach)).
 
+An email address that a member moved their alerts away from answers `409`
+while they can still [undo that](alerts.md#changing-your-alerts) (7 days).
+
 ### Unsubscribe
 
 ```text
@@ -185,7 +188,7 @@ the query.
 | `GET /api/member/observations` | All of the member's observations in the same form as `observations` above, newest first, at most 1000. Not paged |
 | `PUT /api/member/observations/{id}/photo` | The body is a JPEG of at most 3 MB: the member's photo of that night, replacing the one there (and private, even if that one was shared). The server draws it again, so nothing the camera wrote is kept. 204. 404 for a report that is not theirs or when `PHOTO_DIR` is unset, 413 when too large, 408 when the body takes more than a minute, 422 when not a JPEG or when the member already has 200 photos, 503 when the folder is missing or cannot be written |
 | `GET /api/member/observations/{id}/photo` | That photo as `image/jpeg`; 404 without one |
-| `DELETE /api/member/observations/{id}/photo` | Removes it. 204 |
+| `DELETE /api/member/observations/{id}/photo` | Removes it. 204. 503 when the folder is away or a file cannot be written or deleted: the report then keeps its photo, shared if it was, and the member can try again |
 | `PUT /api/member/observations/{id}/photo/public` | Body `{"agree": true}` (to the photo rules): shows the photo to everyone. 204. 422 without the agreement, 404 without a photo or for a report with no place, 503 when the folder is away or the list cannot be written |
 | `DELETE /api/member/observations/{id}/photo/public` | Stops showing it. 204. 503 when the list cannot be written: the photo is then still shown |
 | `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off) and `active`. Only the fields sent change. 404 for a subscription that is not the member's |
@@ -194,7 +197,7 @@ the query.
 | `POST /api/member/pause` | Turns all of the member's subscriptions off |
 | `POST /api/member/observations` | Body `{"observed_at": …, "saw_aurora": …}` with the place as exactly one of `subscription_id` (one of the member's own), `alert_id` (the `id` of one of the member's worth-the-drive alerts of the last 7 days, as `alerted_sites` lists them) or `location` (a place name or `"lat,lon"` anywhere else), and optionally `intensity` (0 to 3, as for [`POST /report`](#report-a-sighting)) and `note` (up to 500 characters). With `subscription_id` it links what the member saw to the nearest snapshot logged for that subscription, within 3 hours, where the member has one observation per snapshot: a newer report replaces it, and so does a Y/N reply to that snapshot's alert that disagrees with it. With `alert_id` it links to that alert's snapshot of the site, as a Y/N reply to the alert does, and replaces the member's earlier answer to it; `observed_at` must be in the 12 hours after the alert. With `location` it stores the observation with its coordinates and no snapshot, until the server's [daily look-up in the archives](calibration.md#running-it) reconstructs one; a newer report for the same coordinates in the same clock hour (UTC) replaces it. `observed_at` needs a UTC offset and must be in the last 7 days. Answers `201` with the same list as `observations` above. 404 for a subscription or an alert that is not the member's; 422 for a time outside the 7 days or outside the 12 hours after the alert, when the sun was up at the place, or for a `location` that is not found; 409 when no snapshot of the subscription is within 3 hours; 429 when the server-wide allowance of place searches is used up (coordinates are not searched for and still work); 502 when the place search does not answer. Nothing is stored on a refusal |
 | `POST /api/member/token` | Replaces the token and returns the new one. Every other browser is signed out, a sign-in code that was waiting ends, and an email change that was waiting is cancelled; the undo of a confirmed one is not |
-| `POST /api/member/email` | Body `{"email": …}`. Mails a confirm link to that address, at most once an hour per member and address, and answers `202` whether or not the address already gets alerts here. The member's address does not change until `POST /api/member/email/confirm`. 422 for something that is not a plain address or is the member's own; 409 for a member who is not an email recipient, and for 7 days after a change, while the old address can still undo it |
+| `POST /api/member/email` | Body `{"email": …}`. Mails a confirm link to that address, at most once an hour per member and address while the link sent before still works, and answers `202` whether or not the address already gets alerts here. The member's address does not change until `POST /api/member/email/confirm`. 429 for an eleventh try within a day, to any address. 422 for something that is not a plain address or is the member's own; 409 for a member who is not an email recipient, and for 7 days after a change, while the old address can still undo it |
 
 ## Public endpoints
 
