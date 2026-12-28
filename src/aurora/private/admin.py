@@ -3,6 +3,7 @@ Admin page for whoever hosts this instance.
 
     GET  /admin                 the page (static HTML)
     GET  /api/admin/overview    health, channels, subscriptions, pairings, alert log
+    GET  /api/admin/calibration the labels so far, and what a fit to them would change
     POST /api/admin/people      invite an address: they add their own places at /account
 
 **Off by default.**  With ``ADMIN_PASSWORD`` and ``ADMIN_EMAIL`` unset every
@@ -32,6 +33,7 @@ import datetime as dt
 import logging
 import secrets
 
+import numpy as np
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -194,7 +196,6 @@ class HealthOut(BaseModel):
     mailbox_enabled: bool
     ntfy_enabled: bool
     twilio_signature_validated: bool
-    calibration: CalibrationOut
 
 
 class ChannelOut(BaseModel):
@@ -209,7 +210,6 @@ class CountsOut(BaseModel):
     subscriptions_inactive: int
     snapshots: int
     alerts: int
-    observations: int
 
 
 class AdminSubscriptionOut(BaseModel):
@@ -258,6 +258,50 @@ class AdminOverviewOut(BaseModel):
     """Snapshots that alerted (or would have, collect-only), newest first."""
 
 
+class LabelOut(BaseModel):
+    score: float
+    """What the model in use gives those conditions, 0 to 100."""
+    saw_aurora: bool
+
+
+class WeightOut(BaseModel):
+    factor: str
+    in_use: float
+    fitted: float
+    """What a fit to today's labels gives."""
+
+
+class ReliabilityOut(BaseModel):
+    count: int
+    mean_predicted: float
+    observed_freq: float
+
+
+class SkillOut(BaseModel):
+    """How well a fit to today's labels does on labels it was not fitted to."""
+
+    brier: float
+    brier_of_average: float
+    """The Brier score of always answering the share of sightings."""
+    roc_auc: float
+    reliability: list[ReliabilityOut]
+    """Of the fit on its own labels, unlike the two scores above."""
+
+
+class AdminCalibrationOut(BaseModel):
+    in_use: CalibrationOut
+    needed: int
+    """Sightings, and blank nights, that aurora-calibrate wants before it writes a fit."""
+    seen: int
+    blank: int
+    waiting: int
+    """Reports with no conditions yet: the fit skips them."""
+    labels: list[LabelOut]
+    weights: list[WeightOut]
+    skill: SkillOut | None
+    """None until there are enough labels of each kind to mean something."""
+
+
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
@@ -273,10 +317,72 @@ def _mask_sender(sender: str | None) -> str | None:
 
 
 @router.get(
+    "/api/admin/calibration",
+    response_model=AdminCalibrationOut,
+    tags=["admin"],
+    summary="The labels so far, and what a fit to them would change.",
+)
+def calibration(request: Request, response: Response, db: Session = Depends(get_db)):
+    # Here, not at the top: it loads scipy.stats, some 30 MB nothing else needs.
+    from aurora.calibration import fit
+
+    response.headers.update(_NO_STORE)
+    cal = fit.calibrate(db)
+    X, saw = fit.assemble_dataset(db)
+    blank = cal.n_samples - cal.n_positive
+    in_use = request.app.state.checker.calibration
+    weights = {
+        name: in_use.coefficients.get(name, 0.0) if in_use else hand
+        for name, hand in cal.prior.items()
+    }
+    # Scored again from the logged conditions: a reconstructed night has no score
+    # of its own, and an older one has the score of the model of that time.
+    beta = np.array(list(weights.values()))
+    scores = 100 * (
+        fit.predict_proba(X, in_use.intercept, beta) if in_use else np.exp(X @ beta)
+    )
+    skill = None
+    if min(cal.n_positive, blank) >= fit.MIN_PER_KIND:
+        share = cal.n_positive / cal.n_samples
+        skill = SkillOut(
+            **cal.metrics["cv"],
+            brier_of_average=share * (1 - share),
+            reliability=cal.metrics["reliability"],
+        )
+    return AdminCalibrationOut(
+        in_use=calibration_out(request),
+        needed=fit.MIN_PER_KIND,
+        seen=cal.n_positive,
+        blank=blank,
+        waiting=db.query(Observation)
+        # What the daily look-up takes (backfill.link_pending): a stray Y has no place.
+        .filter(
+            Observation.alert_log_id.is_(None),
+            Observation.lat.isnot(None),
+            Observation.lon.isnot(None),
+        )
+        .count(),
+        labels=[
+            LabelOut(score=score, saw_aurora=bool(y))
+            for score, y in zip(scores, saw, strict=True)
+        ],
+        weights=[
+            WeightOut(
+                factor=name,
+                in_use=weights[name],
+                fitted=fitted,
+            )
+            for name, fitted in cal.coefficients.items()
+        ],
+        skill=skill,
+    )
+
+
+@router.get(
     "/api/admin/overview",
     response_model=AdminOverviewOut,
     tags=["admin"],
-    summary="Everything the admin page shows.",
+    summary="Health, channels, subscriptions, pairings and recent alerts.",
 )
 def overview(request: Request, response: Response, db: Session = Depends(get_db)):
     response.headers.update(_NO_STORE)
@@ -315,7 +421,6 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             mailbox_enabled=settings.imap_enabled,
             ntfy_enabled=bool(settings.ntfy_url),
             twilio_signature_validated=settings.twilio_validate_signature,
-            calibration=calibration_out(request),
         ),
         channels=[
             ChannelOut(
@@ -332,7 +437,6 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             subscriptions_inactive=sum(1 for s in subs if not s.active),
             snapshots=live.count(),
             alerts=live.filter(AlertLog.alerted.is_(True)).count(),
-            observations=db.query(Observation).count(),
         ),
         subscriptions=[
             AdminSubscriptionOut(
