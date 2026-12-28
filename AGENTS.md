@@ -170,10 +170,12 @@ changing it:
 - A report at a typed place has no snapshot: `record_observation(link="later")`
   stores it with its coordinates, and `backfill.link_pending` (the server's
   daily `link_pending` job, and `aurora-import --pending`) gives it a
-  reconstructed one. `POST /report` with a `location` waits the same way but
-  goes through `"nearest"`, which adds a new row each time: never send a
-  member's report through that. A newer one at the same coordinates in the same
-  clock hour (UTC) replaces it: the archives are hourly. `link_pending` leaves a report waiting rather than
+  reconstructed one. It may be of any night since `weather.ARCHIVE_START`; a
+  report at one of the member's places only of the last 7 days. `POST /report`
+  with a `location` waits the same way but goes through `"nearest"`, which
+  adds a new row each time: never send a member's report through that. A newer
+  one at the same coordinates in the same clock hour (UTC) replaces it: the
+  archives are hourly. `link_pending` leaves a report waiting rather than
   link it without Kp, and leaves out one made in daylight.
 - Whether a label is a true or false positive or negative is derived at fit time
   from `alerted` and `saw_aurora`, never stored.

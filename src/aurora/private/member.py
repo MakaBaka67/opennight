@@ -80,6 +80,7 @@ from aurora.db import (
     new_token,
     utcnow,
 )
+from aurora.factors.weather import ARCHIVE_START
 from aurora.geocoding import parse_latlon
 from aurora.private import admin
 from aurora.public.common import (
@@ -147,17 +148,19 @@ _CONFIRM_TTL = dt.timedelta(hours=24)
 # time, or whoever made the first could put the undo out of reach.
 _UNDO_TTL = dt.timedelta(days=7)
 _DEAD_LINK = "That link has been used or is too old."
-# How far back a night can be reported, and how many reports the page lists.
+# How far back a night can be reported where the server logged the sky; a place
+# typed in goes back to ARCHIVE_START.
 _REPORT_WINDOW = dt.timedelta(days=7)
 # A phone's clock may be a little ahead of the server's.
 _CLOCK_SLACK = dt.timedelta(minutes=5)
 # Place names typed into a report go to Nominatim, which allows one request a second.
 _place_budget = Budget(per_minute=10, per_day=200)
+# How many reports the page lists.
 _LAST_REPORTS = 10
 # How many the page of all reports gets.
 _ALL_REPORTS = 1000
-# A photo: what the page's 2400 px JPEG comes to, with room.  observations.js
-# has the same number.
+# A photo: what the page's 2400 px JPEG comes to, with room.  photo.js has
+# the same number.
 _PHOTO_BYTES = 3_000_000
 # 600 MB a member at most.
 _PHOTOS_PER_MEMBER = 200
@@ -374,6 +377,8 @@ class MemberOut(BaseModel):
     """Where the member's "worth the drive" alerts of the last 7 days sent them, newest first."""
     observations: list[ObservationOut]
     """The member's last reports and replies that the fit can use, newest first."""
+    photos: bool
+    """Whether this server keeps photos: the report form then takes one."""
     is_admin: bool = False
     """True for the member ADMIN_EMAIL names: the page then links to /admin."""
 
@@ -434,6 +439,7 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
             for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
         ],
         observations=_observations_out(db, member),
+        photos=bool(settings.photo_dir),
         is_admin=admin.is_admin_member(member),
     )
 
@@ -1240,6 +1246,7 @@ def unshare_photo(
 )
 def report_observation(
     req: ObservationIn,
+    response: Response,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
@@ -1252,14 +1259,36 @@ def report_observation(
     would.  Anywhere else nothing was logged: the report is stored with its
     coordinates and ``backfill.link_pending`` reconstructs the conditions later.
 
-    Nothing is stored for a time the fit could not use: outside the last 7
-    days, in daylight, or, at one of their places, with no snapshot within
-    reach (a place is logged only while its alerts are on).
+    Nothing is stored for a time the fit could not use: in the future, before
+    the weather archive starts, in daylight, or, at one of their places, with
+    no snapshot within reach (a place is logged only while its alerts are on).
+    At their places and an alert's site it must also be in the last 7 days.
+
+    ``Location`` names the stored report, for its photo: an old night is not
+    among the last reports in the answer.
     """
     # Before converting it: a time at the edge of the calendar cannot be made UTC.
     age = utcnow().replace(tzinfo=dt.UTC) - req.observed_at
-    if not -_CLOCK_SLACK <= age <= _REPORT_WINDOW:
-        raise HTTPException(status_code=422, detail="Give a time in the last 7 days.")
+    if age < -_CLOCK_SLACK:
+        raise HTTPException(
+            status_code=422,
+            detail="That time is in the future. Check the date and the time.",
+        )
+    if req.location is not None:
+        if req.observed_at < ARCHIVE_START:
+            raise HTTPException(
+                status_code=422,
+                detail="Reports are taken from January 1, 1940 (UTC) on, where the "
+                "weather archive starts.",
+            )
+    # An alert's site has its own rule below: an older time there is a typo, and
+    # must not be sent to "Somewhere else", which would take it.
+    elif req.subscription_id is not None and age > _REPORT_WINDOW:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a time in the last 7 days here. For an older night choose "
+            '"Somewhere else" and type the place.',
+        )
     when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
     sub = alert = None
     if req.subscription_id is not None:
@@ -1305,15 +1334,16 @@ def report_observation(
         "source": "member_page",
     }
     if alert is not None:
-        observations.record_observation(db, alert=alert, **answer)
+        obs = observations.record_observation(db, alert=alert, **answer)
     elif sub is not None:
-        observations.record_observation(
+        obs = observations.record_observation(
             db, subscription_id=sub.id, link="nearest", **answer
         )
     else:
-        observations.record_observation(
+        obs = observations.record_observation(
             db, lat=lat, lon=lon, place=name, link="later", **answer
         )
+    response.headers["Location"] = f"/api/member/observations/{obs.id}"
     return _observations_out(db, member)
 
 
