@@ -11,7 +11,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from aurora.channels import notify
+from aurora import channels
 from aurora.config import Settings
 from aurora.db import AlertLog, Subscription, recipient_for, utcnow
 
@@ -58,7 +58,7 @@ def cycle(memory_db, monkeypatch):
 
     async def _send(sub, d, pick=None):
         state.sent.append(sub.id)
-        return notify.Delivery(ok=True, message_id="id")
+        return channels.Delivery(ok=True, message_id="id")
 
     def _db():
         yield memory_db
@@ -226,7 +226,7 @@ async def test_one_failing_subscription_does_not_stop_the_cycle(cycle):
 
 async def test_reply_links_to_the_snapshot_of_the_alert_sent(cycle):
     """Three locations qualify; the cap sends one; the Y reply labels that one."""
-    from aurora.feedback import record_observation
+    from aurora.observations import record_observation
 
     cycle.add(40.0, 45.0)
     best = cycle.add(41.0, 80.0)
@@ -278,7 +278,7 @@ def test_startup_says_that_a_calibration_is_in_use(api, monkeypatch, caplog):
     from fastapi.testclient import TestClient
 
     import aurora.main as main
-    from aurora.calibration import Calibration
+    from aurora.calibration.model import Calibration
 
     cal = Calibration(0.0, {}, {}, l2=1.0, n_samples=40, n_positive=12)
     monkeypatch.setattr(main.app.state.checker, "calibration", cal)

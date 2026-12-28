@@ -21,7 +21,8 @@ from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
 from aurora import lattice, photos
-from aurora.channels import email_channel, inbox
+from aurora.channels import email as email_channel
+from aurora.channels import inbox
 from aurora.config import Settings, settings
 from aurora.db import (
     AlertLog,
@@ -33,9 +34,10 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
-from aurora.web import json_api, member, web_common
+from aurora.private import json_api, member
+from aurora.public import common
 
-from .test_email_channel import FakeSMTP
+from .test_email import FakeSMTP
 
 BASE = "https://aurora.example.net"
 ME = "me@example.com"
@@ -581,7 +583,7 @@ def places(monkeypatch):
         assert text[0].isdigit(), text
         return json_api.geocode(text)
 
-    monkeypatch.setattr(web_common, "geocode", geocode)
+    monkeypatch.setattr(common, "geocode", geocode)
 
 
 def elsewhere(api, who, where="Snowville", when=NIGHT, **body):
@@ -661,7 +663,7 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
             raise TimeoutError("Nominatim did not answer")
         return json_api.geocode(text)  # "lat,lon": no network
 
-    monkeypatch.setattr(web_common, "geocode", geocode)
+    monkeypatch.setattr(common, "geocode", geocode)
     r = elsewhere(api, people[ME][0], where, when)
     assert r.status_code == status
     assert memory_db.query(Observation).count() == 0
@@ -670,7 +672,7 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
 def test_place_searches_come_out_of_one_allowance(
     api, on, night, places, people, memory_db, monkeypatch
 ):
-    monkeypatch.setattr(member, "_place_budget", web_common.Budget(1, 1))
+    monkeypatch.setattr(member, "_place_budget", common.Budget(1, 1))
     who = people[ME][0]
     assert elsewhere(api, who).status_code == 201
     r = elsewhere(api, who, when=NIGHT - 2 * HOUR)
@@ -965,7 +967,7 @@ def test_a_code_is_mailed_once_a_minute_and_ten_times_a_day_per_address(
     api, on, smtp, people, monkeypatch, clock
 ):
     # More mails than the server sends in a minute; the cap has its own test.
-    monkeypatch.setattr(member, "_link_budget", web_common.Budget(100, 100))
+    monkeypatch.setattr(member, "_link_budget", common.Budget(100, 100))
     assert ask(api, ME).status_code == 202
     clock[0] += 59
     assert ask(api, ME).json() == {"detail": member.CODE_ANSWER}
@@ -1037,7 +1039,7 @@ def test_a_change_of_address_ends_a_waiting_code(api, on, smtp, people):
 def test_the_server_wide_cap_stops_the_mail_not_the_answer(
     api, on, smtp, people, monkeypatch
 ):
-    monkeypatch.setattr(member, "_link_budget", web_common.Budget(1, 1))
+    monkeypatch.setattr(member, "_link_budget", common.Budget(1, 1))
     assert ask(api, ME).status_code == ask(api, OTHER).status_code == 202
     assert [m["To"] for m in sent()] == [ME]
     assert people[OTHER][0].signin_code is None
@@ -1455,7 +1457,7 @@ def test_a_change_request_cannot_show_who_is_a_member(
 ):
     """The confirm mail must not share its limit with the address's sign-in code."""
     # More mails than the server sends in a minute; the cap has its own test.
-    monkeypatch.setattr(member, "_link_budget", web_common.Budget(100, 100))
+    monkeypatch.setattr(member, "_link_budget", common.Budget(100, 100))
     who = people[ME][0]
     change(api, who, NEW)
     first = confirm_token(sent()[0])
@@ -1482,7 +1484,7 @@ def test_a_change_request_cannot_show_who_is_a_member(
 def test_confirm_mails_count_against_the_server_wide_cap(
     api, on, smtp, people, monkeypatch
 ):
-    monkeypatch.setattr(member, "_link_budget", web_common.Budget(1, 1))
+    monkeypatch.setattr(member, "_link_budget", common.Budget(1, 1))
     who = people[ME][0]
     change(api, who, "a@example.com")
     assert change(api, who, "b@example.com").status_code == 202
@@ -1537,7 +1539,7 @@ def test_the_page_holds_no_data_and_sends_no_referrer(api, on, people):
     r = api.get("/account")
     assert r.status_code == 200 and "/static/account.js" in r.text
     assert r.headers["referrer-policy"] == "no-referrer"
-    assert r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
+    assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
     assert r.headers["x-frame-options"] == "DENY"
     assert OTHER not in r.text and "Logan" not in r.text
 
@@ -1547,7 +1549,7 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     assert r.status_code == 200 and "/static/observations.js" in r.text
     assert "unpkg.com" not in r.text  # the table needs no map library
     assert r.headers["referrer-policy"] == "no-referrer"
-    assert r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
+    assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
     assert r.headers["x-frame-options"] == "DENY"
     assert OTHER not in r.text and "Logan" not in r.text
     # Its script signs in with the token /account stored, in a header only.
@@ -2407,7 +2409,7 @@ def test_a_bad_address_or_place_adds_nothing(
     assert add(api, me, email=PHONE).status_code == 422
     # A typo in the coordinates would be alerted on, and fail the weather request.
     assert add(api, me, place="40.7,-1119").status_code == 422
-    monkeypatch.setattr(web_common, "geocode", search)
+    monkeypatch.setattr(common, "geocode", search)
     for place in ("", "   ", "Nowhere"):
         r = add(api, me, place=place)
         assert r.status_code == 422, place
