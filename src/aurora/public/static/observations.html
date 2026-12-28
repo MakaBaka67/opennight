@@ -3,11 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex">
 <title>My aurora observations</title>
 <link rel="stylesheet" href="/static/style.css">
-<script src="/static/theme.js"></script>
 </head>
 <body class="admin-page">
 <header class="bar">
@@ -39,8 +38,8 @@
       <label class="btn file-btn"><span id="photo-label"></span><input type="file" id="photo-file" accept="image/*"></label>
       <button type="button" class="btn" id="photo-remove" hidden>Remove the photo</button>
     </div>
-    <div id="photo-share" hidden>
-      <label><input type="checkbox" id="photo-public"> Show this photo on the public map</label>
+    <div class="share-box" id="photo-share" hidden>
+      <label><input type="checkbox" id="photo-public"> Show this photo to everyone</label>
       <p class="fine">By ticking the box above you agree to the <button type="button" class="linklike" id="share-about-open">rules</button>.</p>
     </div>
     <p class="notice" id="photo-problem" role="status"></p>
@@ -50,7 +49,7 @@
 <dialog id="share-about" aria-labelledby="share-about-title">
   <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
   <h2 id="share-about-title">Showing a photo to everyone</h2>
-  <p>Anyone can then see it on the dashboard's map, with:</p>
+  <p>Anyone can then see it on the dashboard's map and in the gallery, with:</p>
   <ul>
     <li>the date and time,</li>
     <li>what you saw, and the Kp that night,</li>

@@ -88,7 +88,7 @@ src/aurora/
     inreach.py       Garmin inReach notifier
     inbox.py         IMAP poller: inReach pairing, email and inReach replies
   public/            what strangers may see; nothing in here imports the database or private/
-    api.py           /api/public/* and the dashboard page
+    api.py           /api/public/*, the dashboard page and the gallery
     grid.py          dashboard map grid and oval summary, built in the background
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point
@@ -307,7 +307,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   the code and the token it read).
 - The modules in `private/` import the database, so the public modules must not
   import them (the import-linter contract names the folder).
-- The admin page masks recipients and never returns an inReach token.
+- The admin page shows subscribers' email addresses and phone numbers in full. It
+  masks inReach conversations and never returns an inReach token.
   **An admin route that changes state takes `admin.require_admin_member`**
   (the admin's member sign-in only), as `POST /api/admin/people` does:
   browsers send Basic credentials on cross-site requests, so the password

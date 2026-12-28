@@ -68,7 +68,8 @@ and what you saw. The time must be within the last 7 days, except for
 count as much as sightings. A report is refused when the sun was up at the
 place. If the server's host keeps photos, the form takes
 [one photo](#a-photo-of-the-night) too. It is sent after the report is saved;
-if that fails, the report stays and the page says why.
+if that fails, the report stays and the page says why. With a photo chosen, a box
+under it [shows the photo to everyone](#a-photo-of-the-night) as soon as it is sent.
 
 The list starts at "Choose" so that a night you drove for is not reported
 under the place you drove from: that would pair what you saw with the sky you
@@ -114,8 +115,8 @@ keeping it, which drops what the camera wrote into the file, such as where
 and when it was taken. Only you can see it, when signed in; the server's host
 can read the files on the server's disk.
 
-To show a photo to everyone, tick "Show this photo on the public map" under
-it. It then appears on the dashboard's map with the date and time, what you
+To show a photo to everyone, tick "Show this photo to everyone" under
+it, on the report form or in the report's detail. It then appears on the dashboard's map and in the gallery with the date and time, what you
 saw and the Kp of that night, at a place blurred to about 50 km: never your address,
 your place's name or your note. Untick the box to take it back; a photo you
 replace is private again. By ticking the box you agree to the photo rules:
@@ -129,9 +130,11 @@ these rules: no more alerts and no way to sign in. On the page, the line under
 the box says that ticking it agrees to the rules, and "rules" opens the same list.
 
 On the dashboard, shared photos are soft patches on the map, one per area,
-with the number of photos there. Click a patch to see them. The list beside
+with the number of photos there; zoomed out, areas close together share one patch
+with their sum. Click a patch to see them. The list beside
 "Photos" chooses how far back: the last 24 hours (the default), week, month,
-year, or all time.
+year, or all time. "Photos" at the top opens the gallery (`/gallery`): all of
+them, newest first, up to 500.
 
 To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press

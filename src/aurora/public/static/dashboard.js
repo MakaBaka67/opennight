@@ -7,80 +7,70 @@
   var SVG = "http://www.w3.org/2000/svg";
 
   // Map layers: each is one field of the grid, drawn with a one-hue sequential
-  // ramp in five steps.  Light surface: more = darker; dark surface: more =
-  // lighter (separately chosen steps, not an inverted ramp).
+  // ramp in five steps: more = lighter.
   var LAYERS = {
     score: {
       title: function (g) { return g && g.calibrated ? "Chance of seeing it now (%)" : "Visibility score now (0–100)"; },
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
       note: "No colour: under 1 (daylight, cloud or no aurora).",
       value: function (g, i, j) { return g.score[i][j]; },
-      light: ["#dadaeb", "#bcbddc", "#9e9ac8", "#756bb1", "#54278f"],
-      dark: ["#3b2c6e", "#55409b", "#7560c2", "#9f8ce0", "#d6ccfa"]
+      colors: ["#3b2c6e", "#55409b", "#7560c2", "#9f8ce0", "#d6ccfa"]
     },
     aurora: {
       title: function () { return "Aurora above the horizon (OVATION %)"; },
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
       note: "The aurora probability that clears the poleward horizon, before cloud, moon or daylight.",
       value: function (g, i, j) { return g.aurora[i][j]; },
-      light: ["#c7e9c0", "#a1d99b", "#74c476", "#31a354", "#006d2c"],
-      dark: ["#0f4a2a", "#1a6e3c", "#2a9552", "#52c47a", "#a5f0bf"]
+      colors: ["#0f4a2a", "#1a6e3c", "#2a9552", "#52c47a", "#a5f0bf"]
     },
     cloud: {
       title: function () { return "Cloud cover (%)"; },
       bins: [10, 30, 50, 70, 90], labels: ["10+", "30+", "50+", "70+", "90+"],
       note: "No colour: clear sky (under 10%).",
       value: function (g, i, j) { return g.cloud[i][j]; },
-      light: ["#e3e5e8", "#c5c9cf", "#9da3ab", "#6e757e", "#434a53"],
-      dark: ["#30353c", "#4a5059", "#6b727c", "#979ea8", "#d0d5db"]
+      colors: ["#30353c", "#4a5059", "#6b727c", "#979ea8", "#d0d5db"]
     },
     dark: {
       title: function () { return "Darkness (sun below the horizon)"; },
       bins: [0.01, 0.25, 0.5, 0.75, 1], labels: ["dusk", "", "", "", "night"],
       note: "No colour: daylight. Full night is the sun 18° below the horizon.",
       value: function (g, i, j) { return g.dark[i][j]; },
-      light: ["#c6dbef", "#9ecae1", "#6baed6", "#3182bd", "#08519c"],
-      dark: ["#12305c", "#1c4a85", "#2f6bb0", "#5c97d6", "#a9cdf2"]
+      colors: ["#12305c", "#1c4a85", "#2f6bb0", "#5c97d6", "#a9cdf2"]
     },
     bortle: {
       title: function () { return "Light pollution (Bortle 1–9)"; },
       bins: [3, 4, 5, 6, 7], labels: ["3+", "4+", "5+", "6+", "7+"],
       note: "No colour: dark sky (Bortle under 3). Sky glow modelled from night lights, about 10 km per pixel.",
       value: function (g, i, j) { return g.bortle[i][j]; },
-      light: ["#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"],
-      dark: ["#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"]
+      colors: ["#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"]
     },
     moon: {
       title: function () { return "Moonlight (%)"; },
       bins: [1, 20, 40, 60, 80], labels: ["1+", "20+", "40+", "60+", "80+"],
       note: "No colour: the moon is down or new. Lit fraction of the moon, scaled by its height in the sky.",
       value: function (g, i, j) { return g.moon[i][j]; },
-      light: ["#fff3b0", "#fde27a", "#f5c63c", "#d49a12", "#9a6a00"],
-      dark: ["#4d3a05", "#75590a", "#a37e14", "#d4ac3a", "#f7dd8a"]
+      colors: ["#4d3a05", "#75590a", "#a37e14", "#d4ac3a", "#f7dd8a"]
     },
     aod: {
       title: function () { return "Haze and smoke (aerosol optical depth)"; },
       bins: [0.1, 0.2, 0.4, 0.7, 1], labels: ["0.1+", "0.2+", "0.4+", "0.7+", "1+"],
       note: "No colour: clean air (under 0.1).",
       value: function (g, i, j) { return g.aod[i][j]; },
-      light: ["#f0e0d6", "#e0bfae", "#c99882", "#a56c55", "#75422f"],
-      dark: ["#40261c", "#613a2b", "#86553f", "#b3806a", "#e0bba9"]
+      colors: ["#40261c", "#613a2b", "#86553f", "#b3806a", "#e0bba9"]
     },
     elevation: {
       title: function () { return "Ground elevation (m)"; },
       bins: [250, 500, 1000, 1500, 2500], labels: ["250+", "500+", "1000+", "1500+", "2500+"],
       note: "No colour: under 250 m. Higher ground has less air to look through. About 10 km per pixel.",
       value: function (g, i, j) { return g.elevation[i][j]; },
-      light: ["#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"],
-      dark: ["#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"]
+      colors: ["#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"]
     },
     horizon: {
       title: function () { return "Terrain blocking the view toward the pole (°)"; },
       bins: [0.5, 1, 2, 4, 7], labels: ["0.5+", "1+", "2+", "4+", "7+"],
       note: "No colour: open horizon. Typical height of the terrain 2–20 km toward the pole, about 10 km per pixel; one valley or summit can differ a lot.",
       value: function (g, i, j) { return 0; },   // the coarse grid assumes a flat horizon
-      light: ["#f3d9e6", "#e5b3cf", "#d184b2", "#b0508f", "#7a2a63"],
-      dark: ["#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"]
+      colors: ["#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"]
     }
   };
   var FACTOR_LABELS = {
@@ -91,7 +81,6 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var css = function (name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); };
-  var theme = function () { return document.documentElement.dataset.theme === "dark" ? "dark" : "light"; };
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -102,10 +91,6 @@
     var n = document.createElementNS(SVG, tag);
     for (var k in attrs) n.setAttribute(k, attrs[k]);
     return n;
-  }
-  function coord(lat, lon) {
-    return Math.abs(lat).toFixed(1) + "°" + (lat >= 0 ? "N" : "S") + ", " +
-           Math.abs(lon).toFixed(1) + "°" + (lon >= 0 ? "E" : "W");
   }
   function clock(iso) { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
   function ago(iso) {
@@ -140,7 +125,7 @@
     if (lpOverlay) { lpOverlay.remove(); lpOverlay = null; }
     if (!rasterLayer()) return;
     var name = state.layer;
-    lpOverlay = L.imageOverlay("/api/public/" + RASTERS[name] + "?theme=" + theme(), LP_BOUNDS,
+    lpOverlay = L.imageOverlay("/api/public/" + RASTERS[name], LP_BOUNDS,
       { opacity: 0.75, interactive: false, className: "raster" });
     lpOverlay.on("error", function () {      // no raster on this server: fall back to the cells
       state.noRaster[name] = true;
@@ -201,7 +186,7 @@
   function rampColor(layer, value) {
     var step = 0;
     for (var i = 0; i < layer.bins.length; i++) if (value >= layer.bins[i]) step = i + 1;
-    return step ? layer[theme()][step - 1] : null;
+    return step ? layer.colors[step - 1] : null;
   }
 
   function cellWhy(g, i, j) {
@@ -270,7 +255,7 @@
     for (var i = 0; i < 5; i++) {
       var d = el("div");
       var sw = el("i");
-      sw.style.background = layer[theme()][i];
+      sw.style.background = layer.colors[i];
       d.appendChild(sw);
       d.appendChild(document.createTextNode(layer.labels[i] || " "));
       ramp.appendChild(d);
@@ -320,36 +305,6 @@
     b.hidden = !text;
     b.textContent = text || "";
     b.className = "banner" + (isError ? " error" : "");
-  }
-
-  // ── Best spots ─────────────────────────────────────────────────────────────
-  function showSpots() {
-    var g = state.grid, list = $("spots");
-    list.textContent = "";
-    if (!g) return;
-    var cells = [], night = 0;
-    for (var i = 0; i < g.lats.length; i++) {
-      for (var j = 0; j < g.lons.length; j++) {
-        if (g.dark[i][j] > 0) night++;
-        if (g.score[i][j] >= 1) cells.push({ i: i, j: j, s: g.score[i][j] });
-      }
-    }
-    cells.sort(function (a, b) { return b.s - a.s; });
-    if (!cells.length) {
-      list.appendChild(el("li", "hint", night === 0
-        ? "It is daylight across the whole map. Check back after dusk."
-        : "Nothing scores above 1 right now: the oval is too far poleward or it is cloudy where it is dark."));
-      return;
-    }
-    cells.slice(0, 5).forEach(function (c) {
-      var li = el("li"), b = el("button", "spot");
-      b.type = "button";
-      b.appendChild(el("b", null, String(c.s)));
-      b.appendChild(el("span", null, coord(g.lats[c.i], g.lons[c.j]) + " · cloud " + g.cloud[c.i][c.j] + "%"));
-      b.addEventListener("click", function () { selectPoint(g.lats[c.i], g.lons[c.j], true); });
-      li.appendChild(b);
-      list.appendChild(li);
-    });
   }
 
   // ── Kp chart ───────────────────────────────────────────────────────────────
@@ -452,7 +407,7 @@
     return Promise.all([
       getJSON("/api/public/conditions").then(showConditions).catch(note("Conditions")),
       getJSON("/api/public/grid").then(function (g) {
-        state.grid = g; drawAll(); showUpdated(); showSpots();
+        state.grid = g; drawAll(); showUpdated();
       }).catch(note("Map")),
       getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
       getJSON("/api/public/kp-outlook").then(drawKp).catch(function (e) {
@@ -467,8 +422,6 @@
           clearTimeout(retryTimer);
           retryTimer = setTimeout(refresh, 30 * 1000);
           $("updated").textContent = "No data";
-          $("spots").textContent = "";
-          $("spots").appendChild(el("li", "hint", "The map data is unavailable right now."));
         }
       } else {
         banner(state.grid && state.grid.stale ? "Live data is unavailable; showing the last good map." : "");
@@ -705,48 +658,25 @@
   });
 
   // ── Photos that members share ──────────────────────────────────────────────
-  // One soft patch per place.  A place is the centre of a square of about
-  // 50 km (the server blurs it), so the photos of one square share a patch.
+  // One soft patch per place, with the number of photos there.  A place is the
+  // centre of a square of about 50 km (the server blurs it).  Places whose
+  // patches would overlap at this zoom share one, with their sum.
   var photoLayer = L.layerGroup().addTo(map);
   var photos = [];
-  // The member page's words for what was seen (observations.js).
-  var SAW = ["Saw nothing", "Only the camera saw it", "Faint, by eye", "Plain glow, easy to see", "Rays, pillars or movement"];
-  function caption(p) {
-    // As on the member page: a Y reply has no strength and counts as faint.
-    var step = !p.saw_aurora ? (p.intensity === 1 ? 1 : 0) : (p.intensity || 1) + 1;
-    return new Date(p.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
-      ". " + SAW[step] + (p.kp === null ? "." : ". Kp " + p.kp.toFixed(1) + ".");
-  }
-  function source(p, small) { return "/api/public/photos/" + p.name + (small ? "_s.jpg" : ".jpg"); }
   function showOne(p, alone) {
     $("photos-grid").hidden = true;
     $("photo-one").hidden = false;
     $("photo-back").hidden = alone;
-    // Emptied first: the last picture must not stand under the new caption.
-    $("photo-big").removeAttribute("src");
-    $("photo-big").src = source(p, false);
-    $("photo-caption").textContent = caption(p);
+    showPhoto(p);
     if (!alone) $("photo-back").focus();
   }
   function showPhotos(group) {
-    var grid = $("photos-grid");
-    grid.textContent = "";
-    grid.hidden = false;
+    $("photos-grid").hidden = false;
     $("photo-one").hidden = true;
     $("photo-big").removeAttribute("src");
-    var at = group[0];
-    $("photos-title").textContent = (group.length === 1 ? "1 photo near " : group.length + " photos near ") + coord(at.lat, at.lon);
-    group.forEach(function (p) {
-      var open = el("button", "photo-thumb");
-      open.type = "button";
-      var img = open.appendChild(el("img"));
-      img.loading = "lazy";
-      img.alt = "Photo of the sky. " + caption(p);
-      img.src = source(p, true);
-      open.addEventListener("click", function () { showOne(p, false); });
-      grid.appendChild(open);
-    });
-    if (group.length === 1) showOne(at, true);
+    $("photos-title").textContent = group.length === 1 ? "1 photo" : group.length + " photos";
+    photoThumbs($("photos-grid"), group, function (p) { showOne(p, false); });
+    if (group.length === 1) showOne(group[0], true);
     var d = $("photos");
     if (d.showModal) d.showModal(); else d.setAttribute("open", "");
   }
@@ -756,16 +686,15 @@
   });
   function drawPhotos() {
     photoLayer.clearLayers();
-    $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
     if (!$("photos-toggle").checked) return;
-    var groups = {}, keys = [];
+    var groups = [];
     photos.forEach(function (p) {
-      var key = p.lat + "," + p.lon;
-      if (!groups[key]) { groups[key] = []; keys.push(key); }
-      groups[key].push(p);
+      var at = map.project([p.lat, p.lon]);
+      var near = groups.filter(function (g) { return g.at.distanceTo(at) < 60; })[0];
+      if (near) near.photos.push(p); else groups.push({ at: at, photos: [p] });
     });
-    keys.forEach(function (key) {
-      var group = groups[key];
+    groups.forEach(function (g) {
+      var group = g.photos;
       var size = 36 + 4 * Math.min(group.length, 6);
       var label = group.length === 1 ? "1 photo" : group.length + " photos";
       var open = function () { showPhotos(group); };
@@ -787,33 +716,22 @@
       // A slower answer for a range chosen earlier.
       if (mine !== photosAsked) return;
       photos = list;
-      $("photos-row").hidden = false;
+      $("photos-row").hidden = $("gallery-link").hidden = false;
+      $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
       drawPhotos();
     }).catch(function () {
       // 404: this server shows no photos, and the row stays away.
     });
   }
   $("photos-toggle").addEventListener("change", drawPhotos);
+  map.on("zoomend", drawPhotos);
   $("photos-range").addEventListener("change", loadPhotos);
 
-  // ── Theme and about ────────────────────────────────────────────────────────
-  $("theme").addEventListener("click", function () {
-    var next = theme() === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("aurora-theme", next); } catch (e) {}
-    drawAll(); drawOval();   // canvas colours follow the theme
-    if (marker) marker.setStyle({ color: css("--text"), fillColor: css("--surface") });
-  });
+  // ── About ──────────────────────────────────────────────────────────────────
   $("about-open").addEventListener("click", function () {
     var d = $("about");
     if (d.showModal) d.showModal(); else d.setAttribute("open", "");
   });
-  // A click on the dimmed page around a pop-up closes it. A click on the pop-up's
-  // own padding also has the pop-up as its target, hence the edges.
-  function closeOutside(e) {
-    var r = this.getBoundingClientRect();
-    if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
-  }
   $("about").addEventListener("click", closeOutside);
   $("photos").addEventListener("click", closeOutside);
 

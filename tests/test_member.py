@@ -1718,10 +1718,24 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert 'id="report-photo" accept="image/*"' in page
     assert page.index("/static/photo.js") < page.index("/static/account.js")
     assert 'api("PUT", saved.location + "/photo", blob)' in js
+    # It can be shown to everyone from the form too, under the same rules, word for word.
+    assert 'id="report-public"' in page
+    assert 'api("PUT", saved.location + "/photo/public", { agree: true })' in js
+    rules = re.compile(r'<dialog id="share-about".*?</dialog>', re.S)
+    table = api.get("/static/observations.html").text
+    assert rules.findall(page) == rules.findall(table) != []
+    # The box counts only while it shows, and the button that sends is the one
+    # switched off while it does: the "rules" button comes before it.
+    assert 'share = !$("report-share").hidden && ' in js
+    form = page[page.index('id="report-form"') :]
+    assert form.index('id="share-about-open"') < form.index('type="submit"')
+    assert """ev.target.querySelector('button[type="submit"]')""" in js
+    # A new report starts empty, with the place to be chosen again.
+    assert '$("report-form").reset();' in js and "ask.defaultSelected = true" in js
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
-    # The drive limit the form offers, in hours, is the one the server accepts.
-    assert f", {lattice.MAX_DRIVE_MINUTES} / 60," in js
+    # The drive limit the slider ends at is the one the server accepts.
+    assert f"sub.max_drive_minutes, {lattice.MAX_DRIVE_MINUTES}, 15," in js
 
 
 # ── A photo of the night ──────────────────────────────────────────────────────

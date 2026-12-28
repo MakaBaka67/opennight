@@ -88,8 +88,9 @@ Legend: `[ ]` to do · `[~]` partly built
 
 Design and the owner's open decisions: [service-design.md](service-design.md).
 
-- [ ] **Browser check** of the dashboard: phone layout, dark theme, and the
-  console for anything the Content-Security-Policy blocks.
+- [ ] **Browser check** of the dashboard, the gallery and the member page's
+  sliders and share box: phone layout, and the console for anything the
+  Content-Security-Policy blocks.
 - [~] **Phase 1: go public read-only.** The app side is done. Left for the owner:
   Cloudflare Tunnel with a path allowlist, an edge cache rule for
   `/api/public/*`, `--proxy-headers`, and in the live `.env` an
@@ -115,8 +116,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     a browser. A photo is no input to the fit.
   - [ ] Shared photos show at once, with no approval, and the host takes one
     down from the command line (`aurora-photos`), not from the admin page.
-    Sharing is ticked for each photo; there is no "share all mine". Patches
-    of neighbouring areas overlap when the map is zoomed far out.
+    Sharing is ticked for each photo; there is no "share all mine".
   - [ ] A photo file that could not be deleted when it was replaced, or when
     its upload failed, stays on the drive, not public, until someone removes
     it by the name in the log.
@@ -209,7 +209,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   cell-centre cloud for both lines of sight, median-of-five Bortle. Fine at
   2.5° × 5°; revisit if the grid gets finer.
 - [ ] **Map tiles** come from OpenStreetMap's public servers (light use only),
-  darkened with a CSS filter in the dark theme. Pick a provider with fitting
+  darkened with a CSS filter. Pick a provider with fitting
   terms before the site is public.
 - [ ] **Place search rewrites `geocode_cache.pkl`** on every new name (bounded by
   the 500/day budget). Move the geocode cache to SQLite before public sign-up.

@@ -31,7 +31,7 @@ choices that are the owner's are in
 - **Public JSON** under `/api/public/` ([the endpoints](http-api.md)).
   Pydantic-typed. The module has no database access at all, which is what
   guarantees no subscriber data can appear in it.
-- **Admin page** at `/admin` ([Admin](admin.md)): recipients masked, read-only
+- **Admin page** at `/admin` ([Admin](admin.md)): read-only
   but for adding a person,
   404 unless `ADMIN_PASSWORD` or `ADMIN_EMAIL` gives it a way in.
 - **Member page** at `/account`, with its JSON under `/api/member/`
@@ -45,11 +45,11 @@ The split is by **who the data belongs to**:
 
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
-| `/`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
+| `/`, `/gallery`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
 | `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
 | sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
-| `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password, or the member sign-in of the address in `ADMIN_EMAIL` |
+| `/admin`, `/api/admin/*` | the host | Everything about the instance, with subscribers' email addresses and phone numbers. inReach conversations are masked. | admin password, or the member sign-in of the address in `ADMIN_EMAIL` |
 | the private API: `/subscribe`, `/unsubscribe/{recipient}`, `/subscriptions/{recipient}`, `/pairings`, `/check`, `/report`, `/health`, `/docs`, `/openapi.json` | the host | Includes recipients and inReach tokens. | admin password when `ADMIN_PASSWORD` is set, **else none**; `/health` then answers strangers only `{"status": "ok"}` |
 
 Rules that keep the split honest:
@@ -159,8 +159,8 @@ How it works, and why:
   them. A private photo is served only by
   `GET /api/member/observations/{id}/photo`, to the member whose report it
   is.
-- **A shared photo is on a list, not copied.** Ticking "Show this photo on
-  the public map" puts the photo in `public.json` in the same folder, with
+- **A shared photo is on a list, not copied.** Ticking "Show this photo
+  to everyone" puts the photo in `public.json` in the same folder, with
   the time, what was seen, the Kp of that night and the place as the centre
   of a square of about 50 km (`photos.blur`). The public routes read that
   file and never the database, and they serve a picture only if its name is

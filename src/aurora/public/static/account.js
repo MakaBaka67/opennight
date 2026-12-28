@@ -78,29 +78,38 @@
     l.appendChild(input);
     return l;
   }
-  function number(value, max, step) {
-    var i = el("input");
-    i.type = "number";
-    i.min = "0";
-    i.max = String(max);
-    i.step = step;
-    i.required = true;
+  // A slider with its value written out beside the label.  `value()` is undefined
+  // until it is moved: a stored value between two steps stays, and is what shows.
+  function slider(label, value, max, step, say) {
+    var l = el("label", "", label + " "), i = el("input"), moved = false;
+    var out = l.appendChild(el("b"));
+    function show() {
+      out.textContent = say(moved ? Number(i.value) : value || 0);
+      i.setAttribute("aria-valuetext", out.textContent);
+    }
+    i.type = "range";
+    i.max = String(max);  // before the value, which is cut to it
+    i.step = String(step);
     i.value = String(value || 0);
-    return i;
+    i.addEventListener("input", function () { moved = true; show(); });
+    l.appendChild(i);
+    show();
+    return { label: l, value: function () { return moved ? Number(i.value) : undefined; } };
   }
 
   function place(sub) {
     var form = el("form", "card place");
     form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     form.appendChild(el("h3", "", sub.address));
-    var threshold = number(sub.threshold, 100, "any");
-    // Hours on the page, whole minutes on the server; two decimals bring any minute back exactly.
-    var drive = number(Math.round((sub.max_drive_minutes || 0) / 0.6) / 100, 240 / 60, "any");
+    var threshold = slider("Alert at a score of", sub.threshold, 100, 1, String);
+    var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, function (minutes) {
+      return minutes ? Math.round(minutes / 0.6) / 100 + " h" : "0 (off)";
+    });
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
-    form.appendChild(field("Alert at a score of (0 to 100)", threshold));
-    form.appendChild(field("Drive up to, in hours (0 is off)", drive));
+    form.appendChild(threshold.label);
+    form.appendChild(drive.label);
     form.appendChild(field("Alerts on", active)).className = "check";
     var save = el("button", "btn", "Save");
     save.type = "submit";
@@ -119,8 +128,8 @@
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
-        threshold: Number(threshold.value),
-        max_drive_minutes: Math.round(Number(drive.value) * 60),
+        threshold: threshold.value(),
+        max_drive_minutes: drive.value(),
         active: active.checked
       }).then(function () { say("Saved " + sub.address + "."); }).catch(fail);
     });
@@ -233,7 +242,7 @@
     pick.textContent = "";
     var ask = pick.appendChild(el("option", "", "Choose"));
     ask.value = "";
-    ask.disabled = ask.selected = true;
+    ask.disabled = ask.defaultSelected = true;  // the default: what reset() goes back to
     function group(label, items) {
       if (!items.length) return;
       var g = pick.appendChild(document.createElement("optgroup"));
@@ -318,6 +327,7 @@
     $(open).addEventListener("click", function () { $(dialog).showModal(); });
     $(cancel).addEventListener("click", function () { $(dialog).close(); });
   }
+  $("share-about-open").addEventListener("click", function () { $("share-about").showModal(); });
   // The new address is asked for in a pop-up.  It closes on any answer, and
   // the answer shows in the message line, which stays in view (style.css).
   popup("email-dialog", "change-email", "email-cancel");
@@ -338,12 +348,14 @@
   function named() {
     var file = $("report-photo").files[0];
     $("report-photo-name").textContent = file ? "Photo: " + file.name : "Add a photo (optional)";
+    $("report-share").hidden = !file;
   }
   $("report-photo").addEventListener("change", named);
-  // "Cancel" is also the way to drop a chosen photo.
+  // Each report starts from an empty form, after a save and after "Cancel".
   $("report-dialog").addEventListener("close", function () {
     problem("");
-    $("report-photo").value = "";
+    $("report-form").reset();
+    elsewhere();
     named();
   });
   $("report-form").addEventListener("submit", function (ev) {
@@ -355,11 +367,11 @@
     // A browser without a date and time picker shows a plain text field.
     if (isNaN(when)) { problem("Enter the date and time like 2026-12-24T22:30."); return; }
     // Two posts at once could both be stored for one logged time.
-    var send = ev.target.querySelector("button");
+    var send = ev.target.querySelector('button[type="submit"]');
     send.disabled = true;
     var place = $("report-place").value;  // "s" or "a" and an id, or "other"
     var id = Number(place.slice(1));
-    var photo = $("report-photo").files[0];
+    var photo = $("report-photo").files[0], share = !$("report-share").hidden && $("report-public").checked;
     api("POST", "/api/member/observations", {
       // One of the three: a place of mine, an alert's site, or one I typed.
       subscription_id: place[0] === "s" ? id : undefined,
@@ -371,8 +383,6 @@
       note: $("report-note").value
     }).then(function (saved) {
       plot();
-      // The place stays: the next report is most often for the same one.
-      ["report-when", "report-saw", "report-note"].forEach(function (id) { $(id).value = ""; });
       $("report-dialog").close();
       if (!photo) { say("Reported. Thank you."); return; }
       // The report is saved whatever happens to its photo, and the form is free again.
@@ -380,7 +390,13 @@
       shrinkPhoto(photo, 0.8).then(function (blob) {
         return api("PUT", saved.location + "/photo", blob);
       }).then(function () {
-        say("Reported, with your photo. Only you can see it; \"Table\" has the box that shows it to everyone.");
+        if (!share) { say("Reported, with your photo. Only you can see it; \"Table\" has the box that shows it to everyone."); return; }
+        // The tick is the agreement to the rules, as the line under the box says.
+        return api("PUT", saved.location + "/photo/public", { agree: true }).then(function () {
+          say("Reported, with your photo. Everyone can see it now; \"Table\" has the box that takes it back.");
+        }, function (e) {
+          say("Your report and its photo are saved, but only you can see the photo. \"Table\" has the box that shows it to everyone. The reason: " + e.message);
+        });
       }, function (e) {
         say("Your report is saved, but the photo is not. You can add it to the report under \"Table\". The reason: " + e.message);
       });

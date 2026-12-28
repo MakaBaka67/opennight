@@ -943,7 +943,13 @@ class TestPage:
             and "unsafe" not in csp
             and "frame-ancestors 'none'" in csp
         )
-        for name in ("index.html", "admin.html", "account.html", "observations.html"):
+        for name in (
+            "index.html",
+            "gallery.html",
+            "admin.html",
+            "account.html",
+            "observations.html",
+        ):
             html = (common.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
@@ -951,8 +957,16 @@ class TestPage:
                 and " style=" not in html
             )
             assert not re.search(r"\son\w+=", html)
-            assert "/static/theme.js" in html
-        assert web.get("/static/theme.js").status_code == 200
+
+    def test_gallery_is_served_like_the_dashboard(self, web):
+        r = web.get("/gallery")
+        assert r.status_code == 200
+        assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
+        assert '"/api/public/photos?days=0"' in web.get("/static/gallery.js").text
+        # Both pages load the script that draws the photos before their own.
+        for page, own in ((r.text, "gallery.js"), (web.get("/").text, "dashboard.js")):
+            assert page.index("/static/photo_view.js") < page.index(f"/static/{own}")
+        assert 'id="gallery-link" href="/gallery" hidden' in web.get("/").text
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
@@ -961,6 +975,8 @@ class TestPage:
             "/static/admin.js",
             "/static/account.js",
             "/static/observations.js",
+            "/static/photo_view.js",
+            "/static/gallery.js",
         ):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js
@@ -1112,15 +1128,11 @@ class TestAdminAuth:
         assert r.headers["cache-control"] == "no-store"
         assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
 
-    def test_overview_masks_recipients_and_tokens(self, web, seeded):
+    def test_overview_shows_recipients_but_no_inreach_ids_or_tokens(self, web, seeded):
         r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
         for secret in (
-            PHONE,
-            PHONE[-10:],
-            EMAIL,
-            "private.person",
             INREACH_KEY,
             INREACH_TOKEN,
             PENDING_KEY,
@@ -1130,14 +1142,13 @@ class TestAdminAuth:
         ):
             assert secret not in r.text, secret
         d = r.json()
-        masked = {s["channel"]: s["recipient_masked"] for s in d["subscriptions"]}
-        assert masked == {
-            "sms": "...4567",
-            "email": "p...@example.com",
+        # An inReach conversation is a way to message the device: never in full.
+        assert {s["channel"]: s["recipient"] for s in d["subscriptions"]} == {
+            "sms": PHONE,
+            "email": EMAIL,
             "inreach": "...CRET",
         }
         assert not {
-            "recipient",
             "phone",
             "token",
             "latest_token",
@@ -1265,6 +1276,7 @@ class TestLegacyLocked:
         }
         assert {p for p in bare if not p.startswith("/api/public/")} == {
             "/",
+            "/gallery",
             "/health",
             "/sms/inbound",
             # member.unguarded: the pages hold no data, the code request says
@@ -1517,7 +1529,7 @@ class TestLightPollutionOverlay:
         raster[480:500, 680:700] = 8.0  # a city near 41N, 111W
         monkeypatch.setattr(light_pollution, "_grid", raster)
         public_api._raster_png.cache_clear()
-        r = web.get("/api/public/lightpollution.png", params={"theme": "dark"})
+        r = web.get("/api/public/lightpollution.png")
         public_api._raster_png.cache_clear()
         assert r.status_code == 200 and r.headers["content-type"] == "image/png"
         img = Image.open(io.BytesIO(r.content))
@@ -1531,7 +1543,7 @@ class TestLightPollutionOverlay:
         assert abs(lit[:, 0].mean() - row) < 15
         assert (px == 0).mean() > 0.99  # dark sky is transparent
 
-    def test_no_raster_is_404_and_theme_is_validated(self, web, monkeypatch):
+    def test_no_raster_is_404(self, web, monkeypatch):
         from aurora.factors import light_pollution
 
         monkeypatch.setattr(light_pollution, "_grid", None)
@@ -1543,10 +1555,6 @@ class TestLightPollutionOverlay:
         public_api._raster_png.cache_clear()
         assert web.get("/api/public/lightpollution.png").status_code == 404
         public_api._raster_png.cache_clear()
-        assert (
-            web.get("/api/public/lightpollution.png", params={"theme": "x"}).status_code
-            == 422
-        )
 
 
 class TestElevationRaster:

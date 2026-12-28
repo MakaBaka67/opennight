@@ -3,13 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex">
 <title>My aurora alerts</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="/static/style.css">
-<script src="/static/theme.js"></script>
 </head>
 <body class="admin-page">
 <header class="bar">
@@ -98,10 +97,33 @@
     </label>
     <label class="grow">Note (optional) <input id="report-note" type="text" maxlength="500"></label>
     <label class="btn file-btn" id="report-photo-row" hidden><span id="report-photo-name">Add a photo (optional)</span><input type="file" id="report-photo" accept="image/*"></label>
+    <div class="share-box" id="report-share" hidden>
+      <label><input type="checkbox" id="report-public"> Show this photo to everyone</label>
+      <p class="fine">By ticking the box above you agree to the <button type="button" class="linklike" id="share-about-open">rules</button>.</p>
+    </div>
     <button type="submit" class="btn">Report</button>
     <button type="button" class="btn" id="report-cancel">Cancel</button>
   </form>
   <p class="notice" id="report-problem" role="alert"></p>
+</dialog>
+<dialog id="share-about" aria-labelledby="share-about-title">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="share-about-title">Showing a photo to everyone</h2>
+  <p>Anyone can then see it on the dashboard's map and in the gallery, with:</p>
+  <ul>
+    <li>the date and time,</li>
+    <li>what you saw, and the Kp that night,</li>
+    <li>a place blurred to about 50 km.</li>
+  </ul>
+  <p>Never your address, your place's name or your note.</p>
+  <p>By ticking the box you agree to the photo rules:</p>
+  <ul>
+    <li>your own photo of the sky that night,</li>
+    <li>no faces or personal details,</li>
+    <li>nothing offensive.</li>
+  </ul>
+  <p>Untick the box to take the photo back. The host can take a photo down, and closes the account of anyone who breaks these rules.</p>
+  <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 <dialog id="email-dialog" aria-labelledby="email-title">
   <h2 id="email-title">Change my email address</h2>
