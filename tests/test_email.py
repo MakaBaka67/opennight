@@ -8,6 +8,7 @@ settings validation, and Y/N replies read from the mailbox.
 import datetime as dt
 import smtplib
 from email.message import EmailMessage
+from email.utils import getaddresses
 
 import pytest
 
@@ -123,6 +124,26 @@ class TestSend:
         )
         channels.get_notifier("email").send(ADDR, "s", "b")
         assert FakeSMTP.instances[0].sent[0]["From"] == "alerts@example.com"
+
+    def test_smtp_from_may_carry_a_name(self, smtp, monkeypatch):
+        monkeypatch.setattr(
+            email_channel,
+            "settings",
+            smtp.model_copy(update={"smtp_from": "Aurora Alerts <alerts@example.com>"}),
+        )
+        mid = channels.get_notifier("email").send(ADDR, "s", "b")
+        msg = FakeSMTP.instances[0].sent[0]
+        (sender,) = msg["From"].addresses
+        assert (sender.display_name, sender.addr_spec) == (
+            "Aurora Alerts",
+            "alerts@example.com",
+        )
+        assert msg["Reply-To"] == "Aurora Alerts <alerts@example.com>"
+        # The id is built from the address's domain: built from "example.com>" it is
+        # only valid because Python repairs it, and the header records that defect.
+        assert mid.endswith("@example.com>") and not msg["Message-ID"].defects
+        # smtplib takes the envelope sender from this header.
+        assert getaddresses([msg["From"]])[0][1] == "alerts@example.com"
 
     def test_port_465_uses_implicit_tls(self, smtp, monkeypatch):
         monkeypatch.setattr(
