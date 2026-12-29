@@ -84,17 +84,16 @@ Legend: `[ ]` to do · `[~]` partly built
   the next alert then replies to an older message.
 - [ ] Email replies have not been exercised against a real mailbox.
 
-## Web service (aurora.mineau.net)
+## Web service (opennight.app)
 
 Design and the owner's open decisions: [service-design.md](service-design.md).
 
 - [ ] **Browser check** of every page since the map fills the window: phone
   layout, the sliders and the share box, and the console for anything the
   Content-Security-Policy blocks.
-- [~] **Phase 1: go public read-only.** The app side is done. Left for the owner:
-  Cloudflare Tunnel with a path allowlist, an edge cache rule for
-  `/api/public/*`, `--proxy-headers`, and in the live `.env` an
-  `ADMIN_PASSWORD` and no `TWILIO_VALIDATE_SIGNATURE=false`.
+- [~] **Phase 1: go public read-only.** opennight.app is public through a
+  Cloudflare Tunnel with a path allowlist. Left: an edge cache rule for
+  `/api/public/*`.
 - [ ] **Phase 2: admin actions** (deactivate subscriptions, finish inReach
   pairing by row id, test send, reload calibration; adding a person is done)
   with the admin's member sign-in and an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
