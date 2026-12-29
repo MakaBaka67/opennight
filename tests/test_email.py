@@ -109,7 +109,7 @@ def smtp(monkeypatch):
 class TestSend:
     def test_sends_alert_with_reply_to(self, smtp):
         mid = channels.get_notifier("email").send(
-            ADDR, "Aurora alert", "Aurora alert, N Utah: 72% chance."
+            ADDR, "Aurora alert", "OpenNight aurora alert, N Utah: 72% chance."
         )
         conn = FakeSMTP.instances[0]
         assert (conn.host, conn.port) == ("smtp.example.com", 587)
@@ -119,7 +119,9 @@ class TestSend:
         assert (
             msg["Reply-To"] == "aurora@example.com" and msg["Subject"] == "Aurora alert"
         )
-        assert msg.get_content().strip() == "Aurora alert, N Utah: 72% chance."
+        assert (
+            msg.get_content().strip() == "OpenNight aurora alert, N Utah: 72% chance."
+        )
         assert mid == msg["Message-ID"] and mid.endswith("@example.com>")
 
     def test_smtp_from_overrides_user(self, smtp, monkeypatch):
@@ -145,16 +147,16 @@ class TestSend:
         monkeypatch.setattr(
             email_channel,
             "settings",
-            smtp.model_copy(update={"smtp_from": "Aurora Alerts <alerts@example.com>"}),
+            smtp.model_copy(update={"smtp_from": "OpenNight <alerts@example.com>"}),
         )
         mid = channels.get_notifier("email").send(ADDR, "s", "b")
         msg = FakeSMTP.instances[0].sent[0]
         (sender,) = msg["From"].addresses
         assert (sender.display_name, sender.addr_spec) == (
-            "Aurora Alerts",
+            "OpenNight",
             "alerts@example.com",
         )
-        assert msg["Reply-To"] == "Aurora Alerts <alerts@example.com>"
+        assert msg["Reply-To"] == "OpenNight <alerts@example.com>"
         # The id is built from the address's domain: built from "example.com>" it is
         # only valid because Python repairs it, and the header records that defect.
         assert mid.endswith("@example.com>") and not msg["Message-ID"].defects
@@ -247,7 +249,7 @@ def reply(text: str, sender: str = ADDR, date: str | None = None) -> EmailMessag
     if date:
         msg["Date"] = date
     msg.set_content(
-        f"{text}\n\nOn Sat, Aurora wrote:\n> Aurora alert, N Utah: 72% chance."
+        f"{text}\n\nOn Sat, Aurora wrote:\n> OpenNight aurora alert, N Utah: 72% chance."
     )
     return msg
 

@@ -1,5 +1,5 @@
 """
-Aurora Alert Server – FastAPI application entry point.
+OpenNight – FastAPI application entry point.
 
 Builds the app from its routers and runs the background jobs:
 
@@ -88,7 +88,7 @@ async def lifespan(app: FastAPI):
         )
     scheduler.start()
     log.info(
-        "Aurora alert server started – checking every %d min.",
+        "OpenNight started – checking every %d min.",
         settings.check_interval_minutes,
     )
     cal = cycle.checker.calibration
@@ -116,7 +116,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Aurora Alert Server",
+    title="OpenNight",
     version="1.0.0",
     description=(
         "Alerts subscribers (SMS or Garmin inReach) when aurora viewing conditions are favourable "
