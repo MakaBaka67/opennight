@@ -425,17 +425,27 @@ class PointCache(Generic[_V]):
 _point_cache: PointCache[PointOut] = PointCache(_POINT_TTL_S, _POINT_CACHE_MAX)
 
 
-# Open-Meteo's free tier allows about 10,000 coordinates a day, and the alert
-# checks need their share on the night that matters.  Worst case, per day:
-#   points  250 x 8 (cloud 2, AOD 1, terrain 5)       = 2,000
-#   nearby   10 x ~150 (one per site)                 = 1,500
-#            (twice that in new areas without data/elevation.npy)
-#   map grid 391 cells x 2, every 6 h (grid.py)       = 3,100
-# which leaves about a third for the alerts.  Raise these with a paid plan.
-_point_budget = Budget(per_minute=10, per_day=250)
-_nearby_budget = Budget(per_minute=2, per_day=10)
+# Open-Meteo's free tier allows 10,000 coordinates a day and 5,000 an hour.  Point
+# checks and nearby searches stop once the whole server has used this many; the rest
+# is for the alerts and the map, which go on.  A point costs 8 (cloud 2, AOD 1, terrain
+# 5), a nearby search about 150 (twice that in new areas without data/elevation.npy),
+# the map 391 cells x 2 every 6 h (grid.py), and a subscription with a drive limit about
+# 150 an hour while its area could win (reach.WEATHER_SITES x 3).  Raise with a paid plan.
+_SEARCH_CEILING = 7000
+_SEARCH_CEILING_HOUR = 3500
+# The day caps are above what the ceiling allows either one alone on a day when
+# people look at the map: they are for the days when the counter was reset by a restart.
+_point_budget = Budget(per_minute=10, per_day=500)
+_nearby_budget = Budget(per_minute=2, per_day=30)
 # Nominatim allows one request a second.
 _locate_budget = Budget(per_minute=10, per_day=500)
+
+
+def _allowance_wait() -> int | None:
+    """Seconds until the server's weather allowance has room for a search; None if it has."""
+    return openmeteo.wait_below(_SEARCH_CEILING, 86_400) or openmeteo.wait_below(
+        _SEARCH_CEILING_HOUR, 3600
+    )
 
 
 def reset_caches() -> None:
@@ -467,7 +477,7 @@ async def point(
         _cache(response, 300)
         return hit
 
-    wait = _point_budget.take()
+    wait = _allowance_wait() or _point_budget.take()
     if wait is not None:
         raise too_many(wait, "point checks")
     try:
@@ -532,7 +542,7 @@ async def tonight(
 
     checked = _point_cache.get(key)
     if checked is None:
-        wait = _point_budget.take()
+        wait = _allowance_wait() or _point_budget.take()
         if wait is not None:
             raise too_many(wait, "point checks")
     checker = request.app.state.checker
@@ -593,8 +603,10 @@ _nearby_cache: PointCache[NearbyOut] = PointCache(_NEARBY_TTL_S, _NEARBY_CACHE_M
 # Areas paid for recently: searching one again mostly reads cached forecasts, so it
 # is free.  A forecast lasts longer than this, so while an area is paid for each of
 # its sites is fetched at most once, provided that searches run one at a time.
+# Ten areas are about 1,500 of the 2,000 forecasts that are kept: with more, one
+# area's would push out another's, and the alerts' too.
 _nearby_paid: PointCache[bool] = PointCache(
-    openmeteo.FORECAST_TTL_S - _NEARBY_TTL_S, _NEARBY_CACHE_MAX
+    openmeteo.FORECAST_TTL_S - _NEARBY_TTL_S, 10
 )
 _nearby_lock = asyncio.Lock()
 
@@ -622,10 +634,11 @@ async def nearby(
             _cache(response, 300)
             return hit
         paid = _nearby_paid.get(key)
+        wait = _allowance_wait()  # also for a paid area: its forecasts may be gone
         if not paid:
-            wait = _nearby_budget.take()
-            if wait is not None:
-                raise too_many(wait, "nearby searches")
+            wait = wait or _nearby_budget.take()
+        if wait is not None:
+            raise too_many(wait, "nearby searches")
         checker = request.app.state.checker
         try:
             async with httpx.AsyncClient() as client:

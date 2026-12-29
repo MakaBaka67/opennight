@@ -21,6 +21,7 @@ No FastAPI, no database.
 from __future__ import annotations
 
 import asyncio
+import collections
 import datetime as dt
 import logging
 import time
@@ -45,6 +46,10 @@ _FORECAST_DAYS = 3  # so a cached forecast still covers the whole coming night
 _CACHE_MAX = 2000  # coordinates kept per cache (public point checks add to it)
 
 _spent: dict[str, list[tuple[float, int]]] = {}  # host -> [(monotonic time, cost)]
+# (monotonic time, cost) of the last 24 hours, all hosts together: the terms do not
+# say that each has an allowance of its own.
+# shortcut: in memory, so a restart forgets it; keep it in the database if restarts become frequent.
+_day: collections.deque[tuple[float, int]] = collections.deque()
 _caches: list[HourlyCache] = []
 
 
@@ -65,8 +70,29 @@ async def pace(host: str, cost: int) -> None:
         _spent[host] = window
         if not window or sum(c for _, c in window) + cost <= COST_PER_MINUTE:
             window.append((now, cost))
+            _day.append((now, cost))
             return
         await asyncio.sleep(60.0 - (now - window[0][0]) + 0.05)
+
+
+def wait_below(limit: int, window_s: float) -> int | None:
+    """
+    Seconds until the last *window_s* (a day at most) hold fewer than *limit* calls.
+
+    None if that is so now.
+    """
+    now = time.monotonic()
+    while _day and now - _day[0][0] >= 86_400:
+        _day.popleft()
+    recent = [(t, c) for t, c in _day if now - t < window_s]
+    spent = sum(c for _, c in recent)
+    if spent < limit:
+        return None
+    for t, c in recent:
+        spent -= c
+        if spent < limit:
+            return int(window_s - (now - t)) + 1
+    return int(window_s)
 
 
 async def get(
@@ -217,6 +243,7 @@ class HourlyCache:
 def reset() -> None:
     """Forget the limiter's history and every cached forecast (tests)."""
     _spent.clear()
+    _day.clear()
     for cache in _caches:
         cache._data.clear()
         cache._retry_at = 0.0

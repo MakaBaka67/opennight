@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 
 import httpx
 import pytest
@@ -724,6 +725,23 @@ class TestPoint:
             web.get("/api/public/point", params={"lat": 40, "lon": -100}).status_code
             == 200
         )
+
+    @pytest.mark.parametrize("ceiling", ["_SEARCH_CEILING", "_SEARCH_CEILING_HOUR"])
+    def test_stops_when_the_server_has_used_its_weather_allowance(
+        self, web, point_checker, ceiling
+    ):
+        """Whatever made the calls: the rest of the day's is for the alerts."""
+        params = {"lat": 40, "lon": -100}
+        assert web.get("/api/public/point", params=params).status_code == 200
+        openmeteo._day.append((time.monotonic(), getattr(public_api, ceiling)))
+        for path in ("point", "tonight", "nearby"):
+            r = web.get(f"/api/public/{path}", params={"lat": 50, "lon": -100})
+            assert r.status_code == 429, path
+            assert 0 < int(r.headers["retry-after"]) <= 86_401
+        assert len(point_checker) == 1
+        # A refused search costs no turn, and a cached point still answers.
+        assert len(public_api._point_budget._calls) == 1
+        assert web.get("/api/public/point", params=params).status_code == 200
 
     def test_upstream_error_is_502_without_detail(self, web, monkeypatch):
         import aurora.main as main
@@ -1606,6 +1624,22 @@ class TestNearby:
         assert search(45.0) == 429  # another area costs
         monkeypatch.setattr(public_api._nearby_paid, "ttl_s", 0.0)
         assert search(41.7) == 429
+
+    def test_free_repeats_cannot_pass_the_weather_allowance(self, near, monkeypatch):
+        def search(lat):
+            public_api._nearby_cache.clear()  # its ten minutes are over
+            params = {"lat": lat, "lon": -111.8}
+            return near.get("/api/public/nearby", params=params).status_code
+
+        monkeypatch.setattr(
+            public_api, "_nearby_budget", common.Budget(per_minute=99, per_day=11)
+        )
+        lats = [30.0 + i for i in range(11)]
+        assert [search(lat) for lat in lats] == [200] * 11
+        assert search(lats[0]) == 429  # ten areas are free to repeat, not eleven
+        assert search(lats[-1]) == 200
+        openmeteo._day.append((time.monotonic(), public_api._SEARCH_CEILING))
+        assert search(lats[-1]) == 429  # nor any once the allowance is used
 
     async def test_simultaneous_free_searches_fetch_an_area_once(
         self, near, monkeypatch
