@@ -90,6 +90,21 @@ The page and its model: [Meteor showers](meteors.md).
   attraction, haze, terrain, twilight at low elevation (the fit is from a
   2600 m site, where twilight is about 30% fainter).
 
+## The night sky
+
+- [~] **Sky chart.** A first draft is built ([what it shows](sky-chart.md)).
+  - [ ] The constellation figures are this project's own, for 56 of the 88
+    constellations, and were checked by eye on four charts only.
+  - [ ] Twilight is a rule of thumb. A measured twilight sky brightness would
+    replace it.
+  - [ ] One limiting magnitude for the whole sky: no extinction toward the
+    horizon, no glare near the moon, no haze, and the forecast cloud is a
+    number beside the chart, not drawn on it.
+  - [ ] No refraction, and Saturn's rings are left out of its brightness.
+  - [ ] The date is not in the page's address, and the page starts empty for a
+    visitor without a place.
+  - [ ] Names on the chart can overlap.
+
 ## Channels
 
 - [ ] **Unknowns in Garmin's reply flow** (from two live messages, Nov 2026):

@@ -16,6 +16,7 @@ Public, read-only JSON for the dashboard, plus the page itself.
     GET /api/public/kp-outlook    observed + predicted 3-hourly Kp (chart)
     GET /api/public/locate        place name → coordinates (search box)
     GET /api/public/places        places for a name still being typed (search box)
+    GET /sky, /api/public/sky     the sky chart (sky.py)
 
 Rules for this module, because it is the part of the server meant for the open
 internet (see docs/service-design.md):
@@ -56,6 +57,7 @@ from opennight.messages import site_timezone
 from opennight.public import grid as grid_module
 from opennight.public import meteors as meteors_module
 from opennight.public import nearby as nearby_module
+from opennight.public import sky as sky_module
 from opennight.public import tonight as tonight_module
 from opennight.public.common import (
     CONTENT_SECURITY_POLICY,
@@ -477,6 +479,7 @@ def reset_caches() -> None:
     _nearby_cache.clear()
     _nearby_paid.clear()
     nearby_module.reset_caches()
+    sky_module.reset_caches()
     for budget in (
         _point_budget,
         _meteors_budget,
@@ -1063,6 +1066,7 @@ async def places(response: Response, q: str = Query(min_length=3, max_length=200
     return hit
 
 
+api.include_router(sky_module.api)
 router.include_router(api)
 
 
@@ -1093,6 +1097,11 @@ def gallery():
 @router.get("/meteors", include_in_schema=False)
 def meteors_page():
     return _page("meteors.html")
+
+
+@router.get("/sky", include_in_schema=False)
+def sky_chart():
+    return _page("sky.html")
 
 
 class _RecheckedStaticFiles(StaticFiles):
