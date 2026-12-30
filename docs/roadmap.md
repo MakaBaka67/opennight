@@ -161,8 +161,12 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     deletes nothing, the photo's files included.
   - [ ] A shared photo is dated in the time zone of its blurred place, which near a
     zone line or a coast can be an hour off.
-  - [ ] A member can correct what they saw, but not a report's time or place, and
-    cannot delete a report.
+  - [ ] A report at one of a member's places, or at an alert's site, cannot get another
+    time or place: delete it and report again, which at a place works for 7 days.
+  - [ ] A deleted or moved report leaves the conditions that were looked up for it
+    in the database, without a place. Its number can go to the next new report, so a
+    page left open from before would change that one.
+  - [ ] Importing a CSV file again brings back a report from it that was moved or deleted.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
@@ -349,4 +353,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   place kept from page to page (#104).
 - The map scored at 28 km, every node of NOAA's GFS file, in one call on arrays (#109).
 - A report's time is read, and shown, in the time zone of the place (#111), and so are the dates of shared photos (#112).
-- A member can correct what they saw, the sky and the note of a report (#113).
+- A member can correct a report (#113), and move or delete it (#114).
