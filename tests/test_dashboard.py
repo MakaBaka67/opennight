@@ -393,7 +393,7 @@ class TestConditions:
 
     def test_says_whether_the_member_page_is_here(self, web, monkeypatch):
         """
-        "My alerts" shows only at the PUBLIC_BASE_URL address, on every page.
+        "My sky" shows only at the PUBLIC_BASE_URL address, on every page.
 
         Under another name the host may not publish /account.
         """
@@ -428,18 +428,29 @@ class TestConditions:
         assert js.count("var mine = ++choice;") == 2
         assert js.count("if (mine !== choice) return;") == 4
 
+    def test_every_logo_a_page_names_is_there(self):
+        """A missing one leaves a gap in the menu and no error."""
+        named = set()
+        for page in [
+            *common.STATIC_DIR.glob("*.html"),
+            common.STATIC_DIR / "style.css",
+        ]:
+            named |= set(re.findall(r"logo\w*\.svg", page.read_text()))
+        assert named == {p.name for p in common.STATIC_DIR.glob("logo*.svg")}
+        assert len(named) == 5
+
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
         links = {"/": "Aurora", "/meteors": "Meteors", "/sky": "Sky chart"}
         always = tuple(links)  # pages every server has
-        links |= {"/gallery": "Gallery", "/account": "My alerts", "/admin": "Admin"}
+        links |= {"/gallery": "Gallery", "/account": "My sky", "/admin": "Admin"}
         for name, current in (
             ("index", "Aurora"),
             ("meteors", "Meteors"),
             ("sky", "Sky chart"),
             ("gallery", "Gallery"),
-            ("account", "My alerts"),
-            ("observations", "My alerts"),
+            ("account", "My sky"),
+            ("observations", "My sky"),
             ("admin", "Admin"),
         ):
             html = (common.STATIC_DIR / f"{name}.html").read_text()
