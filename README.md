@@ -9,31 +9,47 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Pyrefly](https://img.shields.io/badge/types-pyrefly-blue.svg)](https://pyrefly.org)
 
-OpenNight is a Python server that alerts you when there's a good chance of
-seeing the aurora borealis at one or more locations.  Conditions are evaluated
-on a configurable schedule using a physics-motivated composite visibility model
-that goes well beyond simple geomagnetic indices.
+OpenNight is an open-source server for the night sky that you can host
+yourself. It shows what you can *see* in the sky from where you are. Depending
+on the page, it takes into account clouds, moonlight, light pollution and how
+dark it is:
 
-Alerts go out by **SMS** (Twilio, the everyday channel), by **email** (SMTP,
-free), or to a **Garmin inReach** satellite messenger (for trips out of cell
-range).  Every alert is one short line that fits a single SMS segment and a
-single inReach message:
+- **Aurora**: a live map of where it can be seen right now (North America unless
+  you change it), a check of any point, the best spots within a three-hour
+  drive, and alerts when your chance is good.
+- **Meteor showers**: how many meteors to expect from your place, hour by hour
+  tonight and at the peak of each of the year's main showers.
+- **Sky chart**: the stars, constellations, planets and moon over any place and
+  night, and how many of the stars its sky lets you see.
+
+See it running at **<https://opennight.app>**. The documentation is at
+**<https://docs.opennight.app/>**.
+
+It runs on a Raspberry Pi or any machine with Docker, and email alerts cost
+nothing. The weather comes from Open-Meteo's free API, which is for
+non-commercial use. The host can also turn on an admin page, a page where people
+who get email alerts manage them, and a gallery of the photos they share.
+
+## Alerts
+
+Alerts are for the aurora; there are none for meteor showers yet. There is no
+public sign-up yet either: the host adds each person. Alerts go out by
+**email** (SMTP), by **SMS** (Twilio) or to a **Garmin inReach** satellite
+messenger, for trips out of cell range. With a drive limit set, an alert can
+name a clearer place within that drive when home is cloudy. Every alert is one
+short line that fits a single SMS or inReach message:
 
 ```
 OpenNight aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
 ```
 
-Y/N replies on any channel are stored as ground truth to calibrate the model.
+The replies, and the sightings people log themselves, are stored. Once there are
+enough of them, the host can fit the model to what people really saw. Until then
+the alert says `score 72/100` instead of `72% chance`.
 
-The server also serves a **public dashboard** at `/` (a map of where the aurora
-can be seen right now) and an optional **admin page** at `/admin`.
+## How the aurora score works
 
-**Documentation: <https://docs.opennight.app/>** (the dashboard, alerts,
-running your own, configuration, the model and the HTTP API).
-
-## How the scoring model works
-
-The score is the chance of *seeing* the aurora, split into whether it is there
+The score estimates the chance of *seeing* the aurora, split into whether it is there
 and whether the sky lets you see it:
 
 ```
@@ -44,13 +60,17 @@ P(see) = P(aurora present) × P(visible | present)
 
 Each factor is a transmittance-like value in [0, 1] from NOAA (OVATION, Kp),
 Open-Meteo (layered cloud, water vapour, CAMS aerosol, elevation and the
-poleward horizon), the sun and moon, and a bundled VIIRS light-pollution
-raster. OVATION is sampled along the sight line toward the pole, not overhead,
-because the aurora at 100–400 km is seen from hundreds of kilometres away. Y/N
-replies to alerts fit the weights by logistic regression, so the score becomes
-a calibrated percent chance. Details:
+poleward horizon), the sun and moon, and a light-pollution raster
+built from NASA's VIIRS image. OVATION is sampled along the sight line toward the pole, not overhead,
+because the aurora at 100–400 km is seen from hundreds of kilometres away. Once
+the weights are fitted to Y/N replies by logistic regression, the score is a
+calibrated percent chance; before that it is a relative index. Details:
 [The visibility model](https://docs.opennight.app/scoring-model.html) and
 [Calibration](https://docs.opennight.app/calibration.html).
+
+How the other two pages get their numbers, and how far to trust them:
+[Meteor showers](https://docs.opennight.app/meteors.html) and
+[The sky chart](https://docs.opennight.app/sky-chart.html).
 
 ## Quick start
 
@@ -65,7 +85,7 @@ docker compose run --rm opennight python data/download_bortle.py   # light-pollu
 ```
 
 Then open `http://<this machine>:8000/`. With an unedited `.env` it is
-collect-only: it serves the dashboard and logs conditions but sends nothing.
+collect-only: it serves the pages and logs conditions but sends nothing.
 The full guide, with the other two rasters, locking the API and the ways to
 expose it, is [Run your own](https://docs.opennight.app/self-hosting.html)
 ([docs/self-hosting.md](docs/self-hosting.md)).
@@ -89,7 +109,11 @@ filled in: see [Channels](https://docs.opennight.app/channels.html) and
 
 Elevation data: Mapzen terrain tiles on the AWS Open Data registry (SRTM,
 GMTED2010, ETOPO1 and others; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>).
-Light pollution: NASA Earth Observatory, Earth at Night 2016 (VIIRS night lights).
+Weather: Open-Meteo (CC BY 4.0). Aurora and Kp: NOAA SWPC. Maps and place search:
+OpenStreetMap. Light pollution: NASA Earth Observatory, Earth at Night 2016 (VIIRS night lights).
+Meteor showers: the International Meteor Organization's 2026 calendar. Stars: the
+Bright Star Catalogue, 5th edition, with names from the IAU (CC BY).
+Planets: JPL Solar System Dynamics.
 
 ## Development
 
