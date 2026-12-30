@@ -4,21 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>OpenNight: aurora map and alerts</title>
-<meta name="description" content="Where the aurora can be seen right now: NOAA OVATION combined with cloud, moonlight, light pollution and viewing geometry.">
+<title>OpenNight: know when to look up</title>
+<meta name="description" content="An aurora map with alerts, meteor showers and a sky chart, for what you can really see through your clouds, moonlight and light pollution.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <!-- The card shown when the link is shared. The picture needs a full address. -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenNight">
-<meta property="og:title" content="OpenNight: aurora map and alerts">
-<meta property="og:description" content="See where the aurora can be seen right now, with clouds, moonlight and light pollution taken into account.">
+<meta property="og:title" content="OpenNight: know when to look up">
+<meta property="og:description" content="An aurora map with alerts, meteor showers and a sky chart, for what you can really see through your clouds, moonlight and light pollution.">
 <meta property="og:image" content="https://opennight.app/static/social.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="OpenNight: know when to look up. The logo in a starry sky with a shooting star and Cassiopeia.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/static/logo.svg">
+<!-- The dark icon and colors of the installed app. -->
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon_192.png">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="map-page">
@@ -63,6 +66,7 @@
       <span class="stat-label">Kp now</span>
       <span class="stat-value" id="kp">–</span>
       <span class="stat-note" id="kp-level"></span>
+      <button type="button" class="linklike" id="kp-days-open">Next 27 days</button>
     </div>
     <div id="kp-chart" class="chart"></div>
     <div class="stat" id="edge-stat" title="Most equatorward latitude where NOAA OVATION gives at least a 10% chance of aurora overhead">
@@ -86,6 +90,10 @@
         <button type="button" class="linklike" id="about-open">How to read this</button>
       </div>
       <div class="legend-ramp" id="ramp"></div>
+      <div class="legend-row place" id="cloud-row" hidden>
+        <input type="range" id="cloud-hour" min="0" max="48" step="1" value="0" aria-label="Hours ahead">
+        <output id="cloud-time" for="cloud-hour">Now</output>
+      </div>
       <div class="legend-row">
         <label><input type="checkbox" id="oval-toggle" checked> <span class="swatch oval"></span>Oval</label>
         <span class="legend-row" id="photos-row" hidden>
@@ -121,9 +129,20 @@
   <p id="about-model"></p>
   <p>The hours of tonight are a forecast, and rougher than the score now.</p>
   <p><b id="legend-title"></b>. <span id="legend-note"></span></p>
-  <p class="fine">Data: NOAA SWPC (OVATION, Kp); Open-Meteo (cloud, aerosol and elevation, CC BY 4.0); elevation map
+  <p class="fine">Data: NOAA SWPC (OVATION, Kp); Open-Meteo (cloud, aerosol and elevation, CC BY 4.0); Environment
+  and Climate Change Canada (the cloud layer of the map); elevation map
   from Mapzen terrain tiles (SRTM, GMTED2010, ETOPO1 and others); place search by OpenStreetMap Nominatim and komoot's Photon; map ©
   OpenStreetMap contributors. <a href="https://github.com/opennight/opennight" rel="noopener">Source on GitHub</a></p>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+
+<dialog id="kp-days" aria-labelledby="kp-days-title">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="kp-days-title">Kp, the next 27 days</h2>
+  <p>The highest Kp NOAA expects on each day (UTC). It mostly repeats what the sun did one rotation ago and cannot
+  foresee eruptions: use it to pick trip dates, not a night.</p>
+  <dl class="factors" id="kp-days-list" aria-live="polite"></dl>
+  <p class="fine" id="kp-days-issued"></p>
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 
@@ -139,9 +158,9 @@
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 
+<script src="/static/nav.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="/static/nav.js"></script>
 <script src="/static/photo_view.js"></script>
 <script src="/static/places.js"></script>
 <script src="/static/dashboard.js"></script>

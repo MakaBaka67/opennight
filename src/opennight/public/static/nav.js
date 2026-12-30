@@ -20,3 +20,45 @@ var navMember = (function () {
     return me;
   });
 })();
+
+/* The place asked for last, for the other pages: kept until the tab is closed.
+   A page opens at the place in its address, else at this one, else at a
+   signed-in member's own. */
+var lastPlace = {
+  get: function () { try { return JSON.parse(sessionStorage.getItem("opennight-place")); } catch (e) { return null; } },
+  set: function (lat, lon, label) {
+    if (/^your location$/i.test(label)) label = undefined;   // they may be elsewhere by the next page
+    try { sessionStorage.setItem("opennight-place", JSON.stringify({ lat: lat, lon: lon, label: label })); } catch (e) {}
+  },
+  forget: function () { try { sessionStorage.removeItem("opennight-place"); } catch (e) {} },
+  // The name it was found by, when these are its coordinates.
+  label: function (lat, lon) {
+    var p = this.get();
+    return p && p.lat === lat && p.lon === lon ? p.label : undefined;
+  }
+};
+
+/* Where the links do not fit in a row they are a list under one button, which
+   says the page's name (style.css shows it only there). */
+(function () {
+  "use strict";
+  var nav = document.querySelector(".tabs"), menu = document.createElement("button");
+  function open(on) { menu.setAttribute("aria-expanded", String(on)); }
+  menu.type = "button";
+  menu.className = "btn menu";
+  menu.textContent = nav.querySelector("[aria-current]").textContent;
+  menu.setAttribute("aria-label", menu.textContent + ", all pages");
+  open(false);
+  nav.parentNode.insertBefore(menu, nav);
+  // Anywhere else closes it, a link too: "back" may show this page as it was left.
+  document.addEventListener("click", function (e) {
+    var was = menu.getAttribute("aria-expanded") === "true";
+    open(e.target === menu && !was);
+    if (was && e.target.closest("#map")) e.stopPropagation();   // a tap that closes the menu checks no point
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || menu.getAttribute("aria-expanded") === "false") return;
+    open(false);
+    menu.focus();
+  });
+})();

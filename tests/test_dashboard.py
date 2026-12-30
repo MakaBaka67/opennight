@@ -8,14 +8,17 @@ httpx.MockTransport for the batched fetchers), and the geocoder is stubbed.
 import asyncio
 import dataclasses
 import datetime as dt
+import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
 
 import httpx
 import pytest
+from PIL import Image
 
 from opennight import openmeteo
 from opennight.calibration.model import Calibration
@@ -469,6 +472,17 @@ class TestConditions:
         assert 'id="member-link" href="/account" hidden' in web.get("/").text
 
     @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky"])
+    def test_a_place_is_kept_for_the_other_pages(self, web, name):
+        js = web.get(f"/static/{name}.js").text
+        assert js.count("lastPlace.set(lat, lon, ") == 1
+        assert js.count("lastPlace.get()") >= 1 and js.count("lastPlace.label(") == 1
+
+    def test_the_cloud_tiles_are_allowed_by_the_page(self, web):
+        host = "https://geo.weather.gc.ca"
+        assert host in web.get("/static/dashboard.js").text
+        assert host in web.get("/").headers["content-security-policy"]
+
+    @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky"])
     def test_a_slow_lookup_does_not_replace_a_newer_place(self, web, name):
         """Found or failed, a name search and a location each check that nothing newer was asked for."""
         js = web.get(f"/static/{name}.js").text
@@ -900,6 +914,67 @@ class TestKpOutlook:
         assert web.get("/api/public/kp-outlook").status_code == 503
 
 
+def _outlook_27_day(first: dt.date, kps: list[int]) -> str:
+    rows = "".join(
+        f"{first + dt.timedelta(days=i):%Y %b %d}     105           5          {kp}\n"
+        for i, kp in enumerate(kps)
+    )
+    return (
+        ":Product: 27-day Space Weather Outlook Table 27DO.txt\n"
+        ":Issued: 2026 Dec 28 0739 UTC\n"
+        "# Prepared by the US Dept. of Commerce, NOAA, Space Weather Prediction Center\n"
+        "#   UTC      Radio Flux   Planetary   Largest\n" + rows
+    )
+
+
+class TestKp27Day:
+    @pytest.fixture(autouse=True)
+    def _empty_cache(self, monkeypatch):
+        monkeypatch.setattr(kp_outlook, "_days_cache", None)
+
+    def test_parses_noaas_table(self):
+        got = kp_outlook._parse_days(_outlook_27_day(dt.date(2026, 12, 28), [2, 5]))
+        assert got.issued == dt.datetime(2026, 12, 28, 7, 39, tzinfo=dt.UTC)
+        assert got.days == [(dt.date(2026, 12, 28), 2), (dt.date(2026, 12, 29), 5)]
+        with pytest.raises(ValueError):
+            kp_outlook._parse_days("<html>Not Found</html>")
+
+    def test_a_failed_refresh_keeps_the_last_outlook(self, monkeypatch):
+        answers = [
+            httpx.Response(200, text=_outlook_27_day(dt.date(2026, 12, 28), [2])),
+            httpx.Response(503),
+        ]
+        transport = httpx.MockTransport(lambda request: answers.pop(0))
+
+        async def run():
+            async with httpx.AsyncClient(transport=transport) as client:
+                first = await kp_outlook.fetch_kp_days(client)
+                assert await kp_outlook.fetch_kp_days(client) is first  # cached
+                past = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=1)
+                monkeypatch.setattr(kp_outlook, "_days_cache", (first, past))
+                assert await kp_outlook.fetch_kp_days(client) is first  # NOAA is down
+                assert (
+                    await kp_outlook.fetch_kp_days(client) is first
+                )  # not asked again
+
+        asyncio.run(run())
+        assert not answers
+
+    def test_endpoint_leaves_out_days_that_have_passed(self, web, monkeypatch):
+        today = dt.datetime.now(dt.UTC).date()
+        text = _outlook_27_day(today - dt.timedelta(days=1), [3, 4])
+
+        async def fake(client):
+            return kp_outlook._parse_days(text)
+
+        monkeypatch.setattr(public_api, "fetch_kp_days", fake)
+        assert web.get("/api/public/kp-27-day").json()["days"] == [
+            {"date": today.isoformat(), "kp": 4}
+        ]
+        text = _outlook_27_day(today - dt.timedelta(days=9), [3])
+        assert web.get("/api/public/kp-27-day").status_code == 503
+
+
 class TestLocate:
     @pytest.fixture
     def geocoder(self, web, monkeypatch):
@@ -1032,9 +1107,9 @@ class TestPage:
         # Loaded with everything else every few minutes, and opened by Enter.
         assert js.count("loadPhotos();") == 1 and "loadPhotos();   // on its own" in js
         assert 'if (e.originalEvent.key === "Enter") open();' in js
-        # Both pop-ups close from an X at the top and by a click outside them.
-        assert r.text.count('<button class="x" aria-label="Close">') == 2
-        assert js.count('.addEventListener("click", closeOutside);') == 2
+        # Every pop-up closes from an X at the top and by a click outside it.
+        assert r.text.count('<button class="x" aria-label="Close">') == 3
+        assert js.count('.addEventListener("click", closeOutside);') == 3
         for path in (
             "/static/dashboard.js",
             "/static/style.css",
@@ -1122,7 +1197,7 @@ class TestPage:
         # The first grid fits the map to itself unless told that it is placed already.
         assert js.count("state.fitted = true;") == 3
         # A member's own place opens by itself and stays out of the address bar.
-        assert "if (!home) history.replaceState" in js
+        assert "if (!home) {\n      history.replaceState" in js
         assert "mine.address, true)" in js
         # The dock scrolls inside the phone's sheet, so the sheet's height is what covers the map.
         assert (
@@ -2054,3 +2129,111 @@ class TestViewpoint:
             node.lat,
             node.lon,
         )
+
+
+def _run_node(script: str) -> dict:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    out = subprocess.run(
+        [node, "-e", script], capture_output=True, text=True, check=True
+    )
+    return json.loads(out.stdout)
+
+
+# As much of a page as nav.js touches: the links, and what is put before them.
+_HEADER = """
+const on = {}, attrs = {}, button = { setAttribute(k, v) { attrs[k] = v; },
+  getAttribute: k => attrs[k], closest: () => null, focus() { button.focused = true; } };
+const nav = { querySelector: () => ({ textContent: "Sky chart" }),
+  parentNode: { insertBefore(b, n) { if (b === button && n === nav) button.placed = true; } } };
+globalThis.document = { querySelector: () => nav, createElement: () => button,
+  addEventListener: (e, f) => { on[e] = f; } };
+"""
+
+
+def test_the_menu_opens_and_closes():
+    seen = _run_node(
+        "globalThis.localStorage = { getItem: () => null };"
+        "globalThis.fetch = () => Promise.resolve({ ok: false });"
+        + _HEADER
+        + (common.STATIC_DIR / "nav.js").read_text()
+        + "const seen = [], now = () => seen.push(attrs['aria-expanded']);"
+        "now(); on.click({ target: button }); now(); on.click({ target: button }); now();"
+        "on.click({ target: button });"
+        "let stopped = 0; const tap = { target: { closest: s => s === '#map' },"
+        " stopPropagation() { stopped++; } };"
+        "on.click(tap); now(); on.click(tap);"  # the second tap is for the map
+        "on.click({ target: button }); on.keydown({ key: 'Escape' }); now();"
+        "console.log(JSON.stringify({ seen, text: button.textContent,"
+        " stopped, placed: button.placed, focused: button.focused }));"
+    )
+    assert seen == {
+        "seen": ["false", "true", "false", "false", "false"],
+        "text": "Sky chart",
+        "stopped": 1,
+        "placed": True,
+        "focused": True,
+    }
+
+
+def test_the_kept_place_is_forgotten_and_a_device_location_loses_its_name():
+    nav = (common.STATIC_DIR / "nav.js").read_text()
+    kept = _run_node(
+        "const s = {};"
+        "globalThis.localStorage = { getItem: () => null };"
+        "globalThis.sessionStorage = { getItem: k => s[k] ?? null,"
+        " setItem: (k, v) => { s[k] = v; }, removeItem: k => { delete s[k]; } };"
+        "globalThis.fetch = () => Promise.resolve({ ok: false });"
+        + _HEADER
+        + nav
+        + "lastPlace.set(41.9, 12.5, 'Rome');"
+        "const out = { name: lastPlace.label(41.9, 12.5), other: lastPlace.label(1, 2) ?? null };"
+        "lastPlace.set(40.8, -111.9, 'Your location');"
+        "out.here = lastPlace.get(); lastPlace.forget(); out.gone = lastPlace.get();"
+        "console.log(JSON.stringify(out));"
+    )
+    assert kept == {
+        "name": "Rome",
+        "other": None,
+        "here": {"lat": 40.8, "lon": -111.9},
+        "gone": None,
+    }
+
+
+def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
+    """Run the page's own drawCloud and slider handler against a stand-in for Leaflet."""
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    draw = js[js.index("  function drawCloud()") : js.index("  function drawRaster()")]
+    slide = js[js.index("  var cloudTimer = null;") : js.index('  $("oval-toggle")')]
+    seen = _run_node(
+        "var on = {}, map = {}, input, drawn = 0, cloudLoaded, lpOverlay, CLOUD_WMS = '';"
+        "var state = { layer: 'cloud', noRaster: {} };"
+        "function drawAll() { drawn++; } function showCloudHour() {}"
+        "var said; function banner(t) { said = t; }"
+        "function wmsTime() { return ''; }"
+        "function setTimeout(f) { f(); } function clearTimeout() {}"
+        "function $() { return { addEventListener: (_, f) => { input = f; } }; }"
+        "var L = { tileLayer: { wms: () => ({ on: (e, f) => { on[e] = f; },"
+        " addTo() {}, setParams() {} }) } };"
+        + draw
+        + slide
+        + "drawCloud(); on.tileload(); on.tileerror();"  # one lost tile is no outage
+        "var out = [drawn]; input(); on.tileerror(); out.push(drawn);"
+        "console.log(JSON.stringify({ drawn: out, off: state.noRaster.cloud, said }));"
+    )
+    assert seen.pop("said").startswith("The cloud map did not answer.")
+    assert seen == {"drawn": [0, 1], "off": True}
+
+
+def test_the_installed_app_is_dark(api):
+    """Without a manifest Android puts the see-through logo on a white tile."""
+    manifest = api.get("/static/manifest.webmanifest").json()
+    assert manifest["background_color"] == manifest["theme_color"] == "#15181d"
+    assert "--surface: #15181d;" in api.get("/static/style.css").text
+    for icon in manifest["icons"]:
+        picture = Image.open(io.BytesIO(api.get(icon["src"]).content))
+        assert "x".join(map(str, picture.size)) == icon["sizes"]
+        assert picture.mode == "RGB"  # nothing to see through
+    for page in common.STATIC_DIR.glob("*.html"):
+        assert 'rel="manifest"' in page.read_text(), page.name
