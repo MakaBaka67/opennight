@@ -1285,6 +1285,7 @@ class TestPage:
             "/static/sky.js",
             "/static/sky_math.js",
             "/static/places.js",
+            "/static/forecast_time.js",
         ):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js
@@ -2198,6 +2199,32 @@ def _run_node(script: str) -> dict:
         [node, "-e", script], capture_output=True, text=True, check=True
     )
     return json.loads(out.stdout)
+
+
+def test_forecast_hours_keep_local_minutes():
+    for page, script in (("index", "dashboard"), ("meteors", "meteors")):
+        html = (common.STATIC_DIR / f"{page}.html").read_text()
+        assert html.index("/static/forecast_time.js") < html.index(
+            f"/static/{script}.js"
+        )
+
+    seen = _run_node(
+        "process.env.TZ = 'UTC';"
+        + (common.STATIC_DIR / "forecast_time.js").read_text()
+        + """
+        const iso = "2026-01-10T02:00:00Z";
+        const matches = (zone, options) =>
+          hourText(iso, zone) === new Date(iso).toLocaleString([], { timeZone: zone, ...options });
+        const full = { hour: "numeric", minute: "2-digit" };
+        console.log(JSON.stringify({
+          half: matches("America/St_Johns", full),
+          quarter: matches("Asia/Kathmandu", full),
+          whole: matches("UTC", { hour: "numeric" }),
+          fallback: hourText(iso, "No/Zone") === hourText(iso, "UTC"),
+        }));
+        """
+    )
+    assert seen == {"half": True, "quarter": True, "whole": True, "fallback": True}
 
 
 def test_a_shared_photo_is_dated_where_it_was_taken():
