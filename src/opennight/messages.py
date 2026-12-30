@@ -98,25 +98,33 @@ def _time_window(d: dict, tz_name: str | None) -> str:
     return label + (f" {start.tzname()}" if tz_name else "Z")
 
 
-def format_alert(address: str, d: dict, tz_name: str | None = None) -> str:
+def format_alert(
+    address: str, d: dict, tz_name: str | None = None, seen_km: float | None = None
+) -> str:
     """
     Format the compact alert (<= 160 chars, ASCII and GSM-7 only) for every channel.
 
     Priority when trimming: place name, chance (score/100 when uncalibrated),
     Kp, overhead cloud, moon, time window; the Y/N prompt always stays.
+    *seen_km* is how far away someone saw the aurora in the last hour, when that
+    is why the alert is sent; the text gives it to the nearest 50 km.
     """
     chance = (
         f"{d['visibility_score']:.0f}% chance"
         if d.get("calibrated")
         else f"score {d['visibility_score']:.0f}/100"
     )
+    if seen_km is not None:
+        away = max(50, round(seen_km / 50) * 50)
+        chance = f"seen about {away} km away in the last hour, {chance}"
     # Optional details, highest priority first.
     details: list[str] = []
     if d.get("kp_index") is not None:
         details.append(f"Kp {d['kp_index']:.1f}")
     if d.get("cloud_cover_pct") is not None:
         details.append(f"cloud {d['cloud_cover_pct']:.0f}%")
-    if d.get("moon_illumination") is not None:
+    # Left out beside a sighting: the place's name needs the room.
+    if seen_km is None and d.get("moon_illumination") is not None:
         alt = d.get("moon_altitude_deg")
         down = " down" if alt is not None and alt <= 0 else ""
         details.append(f"moon {d['moon_illumination'] * 100:.0f}%{down}")

@@ -103,7 +103,7 @@
     i.addEventListener("input", function () { moved = true; show(Number(i.value)); });
     box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); said(); });
     [el("span", "", label), i, box, after].forEach(function (n) { row.appendChild(n); });
-    return { row: row, box: box, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
+    return { row: row, box: box, set: function (v) { i.value = String(v); show(v); }, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
   }
 
   // A place is one line, and its settings open under it: one at a time, by the shared name.
@@ -115,6 +115,8 @@
     var now = head.appendChild(el("span", "now"));
     var threshold = slider("Alert at", sub.threshold, 100, 1, "", 1);
     var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60);
+    var seen = slider("Seen within", sub.sighting_km, 500, 50, "km", 1);
+    seen.row.title = "Also alert me when someone reports seeing the aurora this near";
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
@@ -126,6 +128,7 @@
     brief(sub);
     form.appendChild(threshold.row);
     form.appendChild(drive.row);
+    form.appendChild(seen.row);
     var foot = form.appendChild(el("div", "actions"));
     foot.appendChild(field("Alerts on", active)).className = "check";
     var save = el("button", "btn", "Save");
@@ -150,8 +153,9 @@
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
         threshold: threshold.value(),
         max_drive_minutes: drive.value(),
+        sighting_km: seen.value() && Math.round(seen.value()),
         active: active.checked
-      }).then(function (s) { brief(s); say("Saved " + sub.address + "."); })
+      }).then(function (s) { brief(s); if (save.className === "btn") seen.set(s.sighting_km || 0); say("Saved " + sub.address + "."); })
         .catch(function (e) { save.className = "btn main"; fail(e); });
     });
     return item;

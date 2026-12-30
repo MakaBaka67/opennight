@@ -164,6 +164,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
     kept, and the fit has no feature for how dark it was.
+  - [ ] A report on the member page after an alert for a sighting nearby can land on
+    the next check's snapshot, which the fit does learn from, unlike the alert's own.
   - [ ] A report or reply about a "worth the drive" alert counts with the sky
     logged at the site when the alert was sent, which can be hours before
     the person got there.
@@ -298,6 +300,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   altitude; layered cloud on the sight line; real water vapour.
 - Reach alerts; per-recipient send cap; STOP/START/HELP; one-segment alert text.
 - Reach alerts use drive times by road and skip sites with no road nearby (#37).
+- Alerts when another subscriber sees the aurora within a distance each member sets
+  (#105).
 - Channels: SMS, email, Garmin inReach; collect-only without credentials.
 - Dashboard, admin page, `/api/public/*`; elevation and horizon rasters; best
   spots; tonight's outlook.
