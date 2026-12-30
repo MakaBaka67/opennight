@@ -44,6 +44,7 @@ import secrets
 import time
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import (
     APIRouter,
@@ -56,7 +57,6 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (
-    AwareDatetime,
     BaseModel,
     Field,
     field_validator,
@@ -325,14 +325,22 @@ class ObservationIn(BaseModel):
     """a place name or "lat,lon" anywhere else."""
     spot: Spot | None = None
     """Where ``location`` is, when it was picked from the suggestions."""
-    observed_at: AwareDatetime
-    """When they looked.  A time without a UTC offset is refused: it would link to the wrong hour."""
+    observed_at: dt.datetime
+    """When they looked.  A time without a UTC offset is the local time at the place."""
     saw_aurora: bool
     intensity: int | None = Field(default=None, ge=0, le=3)
     """0 nothing, 1 faint or camera only, 2 visible glow, 3 bright."""
     clouds: Literal["clear", "partly", "cloudy"] | None = None
     """The sky as they saw it."""
     note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("observed_at", mode="before")
+    @classmethod
+    def _not_only_a_date(cls, value: object) -> object:
+        # It would be read as midnight, an hour nobody gave.
+        if isinstance(value, str) and len(value.strip()) <= len("2026-01-15"):
+            raise ValueError("Give a date and a time.")
+        return value
 
     @model_validator(mode="after")
     def _one_place(self) -> ObservationIn:
@@ -359,6 +367,8 @@ class SkyOut(BaseModel):
 class ObservationOut(BaseModel):
     observed_at: dt.datetime
     """UTC, with its offset."""
+    timezone: str | None
+    """IANA zone of the place, to show the time in; None without coordinates."""
     place: str
     """The place as the member typed it, in the report or when subscribing, or the site an alert sent them to."""
     saw_aurora: bool
@@ -385,6 +395,8 @@ class AlertedSiteOut(BaseModel):
     place: str
     sent_at: dt.datetime
     """UTC, with its offset."""
+    timezone: str | None
+    """IANA zone of the site."""
 
 
 class MemberOut(BaseModel):
@@ -477,6 +489,7 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
                 id=alert.id,
                 place=_site_name(site),
                 sent_at=alert.checked_at.replace(tzinfo=dt.UTC),
+                timezone=messages.site_timezone(site.lat, site.lon),
             )
             for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
         ],
@@ -535,6 +548,7 @@ def _observations_out(
         out.append(
             ObservationOut(
                 observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
+                timezone=None if lat is None else messages.site_timezone(lat, lon),
                 # "?": a row put in by hand with a snapshot and no place.
                 # Its own coordinates before home's name: POST /report with a
                 # place links to home's sky, and the dot is not at home.
@@ -1289,6 +1303,34 @@ def unshare_photo(
         _share(db, _my_observation(db, member, observation_id), folder, False)
 
 
+def _refuse_unusable(
+    req: ObservationIn, at: dt.datetime, margin: dt.timedelta = dt.timedelta(0)
+) -> None:
+    """Raise a 422 when *at* is more than *margin* outside the times a report may have."""
+    # Before converting it: a time at the edge of the calendar cannot be made UTC.
+    age = utcnow().replace(tzinfo=dt.UTC) - at
+    if age < -_CLOCK_SLACK - margin:
+        raise HTTPException(
+            status_code=422,
+            detail="That time is in the future. Check the date and the time.",
+        )
+    if req.location is not None:
+        if at < ARCHIVE_START - margin:
+            raise HTTPException(
+                status_code=422,
+                detail="Reports are taken from January 1, 1940 (UTC) on, where the "
+                "weather archive starts.",
+            )
+    # An alert's site has its own rule (_ALERT_NIGHT): an older time there is a
+    # typo, and must not be sent to "Somewhere else", which would take it.
+    elif req.subscription_id is not None and age > _REPORT_WINDOW + margin:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a time in the last 7 days here. For an older night choose "
+            '"Somewhere else" and type the place.',
+        )
+
+
 @router.post(
     "/observations",
     response_model=list[ObservationOut],
@@ -1318,29 +1360,14 @@ def report_observation(
     ``Location`` names the stored report, for its photo: an old night is not
     among the last reports in the answer.
     """
-    # Before converting it: a time at the edge of the calendar cannot be made UTC.
-    age = utcnow().replace(tzinfo=dt.UTC) - req.observed_at
-    if age < -_CLOCK_SLACK:
-        raise HTTPException(
-            status_code=422,
-            detail="That time is in the future. Check the date and the time.",
-        )
-    if req.location is not None:
-        if req.observed_at < ARCHIVE_START:
-            raise HTTPException(
-                status_code=422,
-                detail="Reports are taken from January 1, 1940 (UTC) on, where the "
-                "weather archive starts.",
-            )
-    # An alert's site has its own rule below: an older time there is a typo, and
-    # must not be sent to "Somewhere else", which would take it.
-    elif req.subscription_id is not None and age > _REPORT_WINDOW:
-        raise HTTPException(
-            status_code=422,
-            detail="Give a time in the last 7 days here. For an older night choose "
-            '"Somewhere else" and type the place.',
-        )
-    when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
+    observed_at = req.observed_at
+    local = observed_at.tzinfo is None
+    if local:
+        # No zone is a day from UTC: a hopeless time is refused before it costs
+        # a place search.
+        _refuse_unusable(req, observed_at.replace(tzinfo=dt.UTC), dt.timedelta(days=1))
+    else:
+        _refuse_unusable(req, observed_at)
     sub = alert = None
     if req.subscription_id is not None:
         sub = _own_subscription(db, member, req.subscription_id)
@@ -1352,18 +1379,27 @@ def report_observation(
             raise HTTPException(status_code=404, detail="No such alert.")
         alert, site = found
         name, lat, lon = _site_name(site), site.lat, site.lon
-        # The label goes on the sky logged when the alert was sent.
-        if not -_CLOCK_SLACK <= when - alert.checked_at <= _ALERT_NIGHT:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Give a time in the 12 hours after the alert for {name}.",
-            )
     else:
         name = req.location or ""  # the validator left exactly one of the two
         lat, lon = _locate(name, req.spot)
+    sent = alert and alert.checked_at.replace(tzinfo=dt.UTC)
+    if local:
+        zone = messages.site_timezone(lat, lon) or "UTC"
+        observed_at = observed_at.replace(tzinfo=ZoneInfo(zone))
+        # The hour that comes twice in autumn: the first, unless the alert came later.
+        if sent and observed_at < sent:
+            observed_at = observed_at.replace(fold=1)
+        _refuse_unusable(req, observed_at)
+    # The label goes on the sky logged when the alert was sent.
+    if sent and not -_CLOCK_SLACK <= observed_at - sent <= _ALERT_NIGHT:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Give a time in the 12 hours after the alert for {name}.",
+        )
+    when = observed_at.astimezone(dt.UTC).replace(tzinfo=None)
     # The fit has no feature for daylight, so a "saw nothing" at noon would
     # teach it that those conditions hide the aurora.  Also catches am for pm.
-    if _darkness(lat, lon, req.observed_at) == 0:
+    if _darkness(lat, lon, observed_at) == 0:
         raise HTTPException(
             status_code=422,
             detail=f"The sun was up at {name} then. Check the date and the time.",

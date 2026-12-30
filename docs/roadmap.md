@@ -159,7 +159,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] An account closed for breaking the photo rules (`opennight photos bar`)
     is not told: its link stops working and no new one arrives. Closing
     deletes nothing, the photo's files included.
-  - [ ] A report's time is read in the device's time zone, not the place's.
+  - [ ] Shared photos are dated in the visitor's time zone, not the place's.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
@@ -345,3 +345,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Hourly cloud on the map from a 10 km weather model, NOAA's 27-day Kp outlook, and a
   place kept from page to page (#104).
 - The map scored at 28 km, every node of NOAA's GFS file, in one call on arrays (#109).
+- A report's time is read, and shown, in the time zone of the place (#111).
