@@ -229,8 +229,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   tight, raise `openmeteo.FORECAST_TTL_S`.
 - [ ] **Nearby search budget.** About 150 Open-Meteo calls per uncached search,
   capped at 30 searches a day for the whole server, or fewer when its weather
-  allowance runs low: about 25 beside a busy map (repeating one of the last ten
-  areas within 50 minutes is free). A popular site needs a paid Open-Meteo plan,
+  allowance runs low (repeating one of the last ten areas within 50 minutes is
+  free). A popular site needs a paid Open-Meteo plan,
   a coarser lattice, or a shared tile cache.
 - [ ] **Viewpoint limits.** "Best spots" sees only the three rasters: no lakes,
   roads, land ownership or closures. A dark flat lake wins (it puts spots on the
@@ -248,8 +248,10 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - [ ] **Horizon raster limits.** ~1 km tile pixels smooth narrow ridges (angles
   read low), and a cell median hides the valley-floor/summit difference.
 - [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
-  cell-centre cloud for both lines of sight, median-of-five Bortle. Fine at
-  2.5° × 5°; revisit if the grid gets finer.
+  one mean cloud for both lines of sight, median-of-five Bortle, haze
+  interpolated from points 2.5° × 5° apart. GFS resolves 0.25° (28 km); cells
+  that fine need the scoring to work on many cells at once, since one at a time
+  they would take minutes on a Raspberry Pi.
 - [ ] **Map tiles** come from OpenStreetMap's public servers (light use only),
   darkened with a CSS filter. Pick a provider with fitting
   terms before the site is public.

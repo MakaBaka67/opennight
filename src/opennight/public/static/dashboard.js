@@ -275,20 +275,34 @@
     gridLayer.clearLayers();
     if (!g) return;
     var hl = g.lat_step / 2, hw = g.lon_step / 2, fine = nearBounds();
-    // Over the cloud picture, a cell's own cloud would contradict what is drawn.
-    var hidden = state.layer === "cloud" && rasterLayer();
-    for (var i = 0; i < g.lats.length && !hidden; i++) {
-      for (var j = 0; j < g.lons.length; j++) {
-        var color = rasterLayer() ? null : rampColor(layer, layer.value(g, i, j));
-        var bounds = [[g.lats[i] - hl, g.lons[j] - hw], [g.lats[i] + hl, g.lons[j] + hw]];
-        if (fine && fine.intersects(bounds)) continue;   // the fine grid covers this cell
-        // Uncoloured cells keep an invisible hit area, so hovering still says why.
-        var rect = L.rectangle(bounds, color
-          ? { stroke: true, color: css("--surface"), weight: 1, opacity: 0.6, fillColor: color, fillOpacity: 0.72 }
-          : { stroke: false, fillOpacity: 0 });
-        rect.bindTooltip(cellTip.bind(null, g, i, j), { sticky: true, className: "cell-tip", direction: "top" });
-        rect.addTo(gridLayer);
+    var south = g.lats[0] - hl, west = g.lons[0] - hw;
+    // Neighbours of one colour in a row are drawn as one rectangle: a phone redraws
+    // hundreds of them easily, but not thousands.
+    for (var i = 0; i < g.lats.length && !rasterLayer(); i++) {
+      var from = 0, color = null;
+      for (var j = 0; j <= g.lons.length; j++) {
+        var next = null;
+        if (j < g.lons.length &&
+            !(fine && fine.intersects([[g.lats[i] - hl, g.lons[j] - hw], [g.lats[i] + hl, g.lons[j] + hw]]))) {
+          next = rampColor(layer, layer.value(g, i, j));   // none under the fine grid
+        }
+        if (next === color) continue;
+        if (color) L.rectangle([[g.lats[i] - hl, west + from * g.lon_step], [g.lats[i] + hl, west + j * g.lon_step]],
+          { stroke: false, fillColor: color, fillOpacity: 0.72, smoothFactor: 0, interactive: false }).addTo(gridLayer);
+        from = j; color = next;
       }
+    }
+    // One clear rectangle over the whole grid says what is under the pointer, coloured or
+    // not, also where the fine grid leaves a gap.  Over the cloud picture, a cell's own cloud would contradict what is drawn.
+    if (state.layer !== "cloud" || !rasterLayer()) {
+      var hit = L.rectangle([[south, west], [south + g.lats.length * g.lat_step, west + g.lons.length * g.lon_step]],
+        { stroke: false, fillOpacity: 0 });
+      hit.bindTooltip("", { sticky: true, className: "cell-tip", direction: "top" });
+      hit.on("mouseover mousemove", function (e) {
+        var i = Math.floor((e.latlng.lat - south) / g.lat_step), j = Math.floor((e.latlng.lng - west) / g.lon_step);
+        hit.setTooltipContent(cellTip(g, Math.max(0, Math.min(i, g.lats.length - 1)), Math.max(0, Math.min(j, g.lons.length - 1))));
+      });
+      hit.addTo(gridLayer).bringToBack();   // the fine grid's own cells come first
     }
     if (!state.fitted) {
       state.fitted = true;
@@ -488,6 +502,7 @@
   }
 
   var retryTimer = null;
+  function again() { clearTimeout(retryTimer); retryTimer = setTimeout(refresh, 15 * 1000); }
 
   function refresh() {
     loadPhotos();   // on its own: a server without photos is no problem to report
@@ -509,13 +524,14 @@
       if (problems.length) {
         banner(problems[0], true);
         if (!state.grid) {
-          // First visit after a restart: the server paces its first build. Try again soon.
-          clearTimeout(retryTimer);
-          retryTimer = setTimeout(refresh, 30 * 1000);
+          again();   // the first visit after a restart: the server is still building it
           $("updated").textContent = "No data";
         }
       } else {
-        banner(state.grid && state.grid.stale ? "Live data is unavailable; showing the last good map." : "");
+        var g = state.grid;
+        if (g && g.updating) again();
+        banner(g && g.stale ? "Some live data is unavailable; the map may be out of date."
+          : g && g.updating ? "Updating the map…" : "");
       }
     });
   }
